@@ -2,21 +2,21 @@
 
 Find, search and back up Unreal Tournament 4 replays for build 3525360. You can browse matches with the game closed. Playback requires UT4.
 
-note: I haven't yet found a way to play back a locally saved match once it's no longer available on the original cloud server.
+**note**: I haven't yet found a way to play back a locally saved match once it's no longer available on the original cloud server.
 That's a work in progress still.
 
 ## Download and run
 
 ### Windows
 
-1. Download [Latest UT4ReplayBrowser.exe](https://github.com/sam46/UT4ReplayBrowser/releases/latest/download/UT4ReplayBrowser.exe) from the GitHub Releases tab.
+1. Download [Latest UT4ReplayBrowser.exe](https://github.com/sam46/UT4ReplayBrowser/releases/latest/download/UT4ReplayBrowser.exe) from the GitHub [Releases](https://github.com/sam46/UT4ReplayBrowser/releases) tab.
 2. Save it in a folder you can write to, then run it. No installer is needed.
 
 Requires .NET Framework 4.8.
 
 ### Linux x64
 
-1. Download [latest UT4ReplayBrowser-linux-x64.tar.gz](https://github.com/sam46/UT4ReplayBrowser/releases/latest/download/UT4ReplayBrowser-linux-x64.tar.gz) from the GitHub Releases tab.
+1. Download [latest UT4ReplayBrowser-linux-x64.tar.gz](https://github.com/sam46/UT4ReplayBrowser/releases/latest/download/UT4ReplayBrowser-linux-x64.tar.gz) from the GitHub [Releases](https://github.com/sam46/UT4ReplayBrowser/releases) tab.
 2. On Ubuntu 24.04 with X11 or XWayland, open a terminal in the download folder and run these commands.
 
 ```bash
