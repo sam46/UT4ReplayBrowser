@@ -1,6 +1,6 @@
 # UT4 Replay Browser development
 
-For installation, search, backups and retention, see the [user guide](README.md). Run the commands below from the repository root.
+For downloads and installation, see the [README](README.md). Run the commands below from the repository root.
 
 ## Build and test
 
