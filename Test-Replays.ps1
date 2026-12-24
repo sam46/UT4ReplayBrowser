@@ -1,0 +1,146 @@
+$ErrorActionPreference = 'Stop'
+$assembly = [Reflection.Assembly]::LoadFrom((Join-Path $PSScriptRoot 'UT4ReplayBrowser.exe'))
+Add-Type -AssemblyName System.Windows.Forms
+[Windows.Forms.Application]::SetUnhandledExceptionMode([Windows.Forms.UnhandledExceptionMode]::ThrowException)
+[Windows.Forms.Application]::EnableVisualStyles()
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$cache=Join-Path $PSScriptRoot 'replay-list.cache.json'
+if ((Test-Path -LiteralPath $cache) -and ($env:UT4_TEST_RENDER -eq '1' -or $env:UT4_TEST_CACHE -eq '1')) {
+    $json=[IO.File]::ReadAllText($cache)
+} else {
+    $demoRows=foreach($i in 1..200) {
+        @{app='UnrealTournament';changelist=3525360;sessionName=$i.ToString('x32');friendlyName="DM-Test $i";demoTimeInMs=30000;timestamp='2026-01-01T08:00:00Z';bIsLive=($i % 10 -eq 0)}
+    }
+    $json=@{replays=$demoRows}|ConvertTo-Json -Depth 4
+}
+$rows = [Replay]::Parse($json)
+if ($rows.Count -lt 1) {throw 'No results'}
+foreach ($row in $rows) {
+    if ($row.Command() -cnotmatch '^demoplay [a-fA-F0-9]{32}$') {throw 'Unsafe command'}
+}
+"Verified $($rows.Count) replay commands in $($clock.ElapsedMilliseconds) ms"
+$invalid = $json.Replace($rows[0].sessionName, 'bad|quit')
+if ([Replay]::Parse($invalid).Count -ne ($rows.Count - 1)) {throw 'Expected malformed ID rejection'}
+$bad = $json.Replace($rows[0].sessionName, $rows[1].sessionName)
+if ([Replay]::Parse($bad).Count -ne ($rows.Count - 1)) {throw 'Duplicate ID accepted'}
+$ui = New-Object Browser
+try {
+    $flags = [Reflection.BindingFlags]'Instance, NonPublic'
+    $type = $ui.GetType()
+    $type.GetField('resume',$flags).SetValue($ui,$false)
+    $type.GetField('offlineTest',$flags).SetValue($ui,$true)
+    $type.GetField('rows',$flags).SetValue($ui,$rows)
+    $render = $type.GetMethod('RenderRows',$flags)
+    $render.Invoke($ui,$null)
+    $filter = $type.GetField('filter',$flags).GetValue($ui)
+    $list = $type.GetField('list',$flags).GetValue($ui)
+    $search = $type.GetField('search',$flags).GetValue($ui)
+    $countDone = $list.Items.Count
+    $filter.SelectedIndex = 1
+    $countLive = $list.Items.Count
+    $filter.SelectedIndex = 2
+    if ($countDone + $countLive -ne $rows.Count -or $list.Items.Count -ne $rows.Count) {throw 'Status filters failed'}
+    $search.Text = $rows[0].sessionName
+    if ($list.Items.Count -ne 1) {throw 'ID filter failed'}
+    $search.Text = $rows[0].friendlyName
+    if ($list.Items.Count -lt 1) {throw 'Name filter failed'}
+    $search.Text = ''
+    $filter.SelectedIndex = 0
+    "Passed search, invalid IDs, duplicates and status filters, $countDone finished and $countLive live"
+    if ($env:UT4_TEST_LIBRARY -eq '1') {
+        $ui.ShowInTaskbar=$false
+        $ui.Opacity=0
+        $ui.Show()
+        [Windows.Forms.Application]::DoEvents()
+        $ui.Hide()
+        $local=$type.GetField('localDetails',$flags).GetValue($ui)
+        $timeout=[Diagnostics.Stopwatch]::StartNew()
+        while ($local.Count -eq 0 -and $timeout.Elapsed.TotalSeconds -lt 30) {
+            [Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 30
+        }
+        $match=$local.Values | Where-Object {$_.Players.Count -gt 0 -and $_.Host} | Select-Object -First 1
+        if (!$match) {throw 'No known player and host found while hidden'}
+        $ui.Show()
+        $type.GetField('saved',$flags).GetValue($ui).PerformClick()
+        $picker=$type.GetField('playerFilter',$flags).GetValue($ui)
+        $picker.SelectedItem=$match.Players[0]
+        $search.Text=$match.Players[0]+' '+$match.Host
+        if ($picker.SelectedIndex -lt 1 -or $list.Items.Count -lt 1) {throw 'Combined offline search failed'}
+        $search.Text='NoSuchMatch_UT4_Test_82'
+        if ($list.Items.Count) {throw 'Unexpected search result'}
+        $tabs=$type.GetField('tabs',$flags).GetValue($ui)
+        $tabs.SelectedIndex=2
+        [Windows.Forms.Application]::DoEvents()
+        $players=$type.GetField('playerNames',$flags).GetValue($ui)
+        $servers=$type.GetField('serverNames',$flags).GetValue($ui)
+        $players.Reset([string[]]@($match.Players[0]))
+        $servers.Reset([string[]]@($match.Host))
+        $logic=$type.GetField('logic',$flags).GetValue($ui)
+        $logic.SelectedIndex=1
+        $preview=$type.GetField('preview',$flags).GetValue($ui)
+        if (!@($preview.Items | Where-Object {$_.Text -eq 'Keep'}).Count) {throw 'Missing retention preview'}
+        $type.GetMethod('SearchWithRule',$flags).Invoke($ui,@($true))
+        if ($tabs.SelectedIndex -ne 0 -or $list.Items.Count -lt 1) {throw 'Reusing a rule for search failed'}
+        $button=$type.GetField('ruleButton',$flags).GetValue($ui)
+        $button.PerformClick()
+        if ($type.GetField('searchRule',$flags).GetValue($ui)) {throw 'Search rule stayed active'}
+        'Verified hidden indexing, exact picker, combined offline search, retention preview, rule reuse and clear.'
+    }
+    if ($env:UT4_TEST_RENDER -eq '1') {
+        $ui.ShowInTaskbar = $false
+        $ui.Opacity = 0
+        $ui.Show()
+        [Windows.Forms.Application]::DoEvents()
+        $recent = $type.GetField('recent',$flags).GetValue($ui)
+        if ($recent.Enabled) { $recent.PerformClick() }
+        $timeout = [Diagnostics.Stopwatch]::StartNew()
+        while (!$recent.Enabled -and $timeout.Elapsed.TotalSeconds -lt 30) {
+            [Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 40
+        }
+        $status = $type.GetField('status',$flags).GetValue($ui).Text
+        Write-Output $status
+        if ($status -notlike '*matches received*') {throw 'Public refresh failed'}
+        $detailMap=$type.GetField('details',$flags).GetValue($ui)
+        $candidate=$list.Items | Where-Object { $detailMap.ContainsKey($_.Name) -and $detailMap[$_.Name].Players.Count -gt 1 } | Select-Object -First 1
+        if ($candidate) {
+            $match=$detailMap[$candidate.Name]
+            $search.Text=$match.Players[0]
+            if(!$list.Items.ContainsKey($candidate.Name)) {throw 'Player search missed a matching replay'}
+            $search.Clear()
+            $hosts=$type.GetField('hostFilter',$flags).GetValue($ui)
+            $hosts.SelectedItem=$match.Host
+            if(!$list.Items.Count -or @($list.Items|Where-Object {$_.SubItems[2].Text -ne $match.Host}).Count) { throw 'Server filter failed' }
+            $hosts.SelectedIndex=0
+            $list.Items[$candidate.Name].Selected=$true
+            $people=$type.GetField('people',$flags).GetValue($ui)
+            if($people.Items.Count -ne ($match.Players.Count+$match.Bots.Count)){throw 'Selected roster missing'}
+            for($i=0;$i -lt $people.Items.Count;$i++){$people.Items[$i]='Player '+($i+1)}
+            'Verified indexed player search, server filter and roster display'
+        } else { $list.Items[0].Selected = $true }
+        if (!$type.GetField('copy',$flags).GetValue($ui).Enabled) { throw 'Copy button inactive' }
+        $bitmap = New-Object Drawing.Bitmap($ui.Width, $ui.Height)
+        $ui.DrawToBitmap($bitmap,(New-Object Drawing.Rectangle(0,0,$ui.Width,$ui.Height)))
+        $bitmap.Save((Join-Path $PSScriptRoot 'replay-ui-test.png'),[Drawing.Imaging.ImageFormat]::Png)
+        $tabs=$type.GetField('tabs',$flags).GetValue($ui)
+        $tray=$type.GetField('tray',$flags).GetValue($ui)
+        if (!$tray.Visible -or $tray.Text -notmatch 'off' -or $tabs.TabPages[1].Text -ne 'Backup') {throw 'Tray or Backup tab missing'}
+        $tabs.SelectedIndex=1
+        [Windows.Forms.Application]::DoEvents()
+        $ui.DrawToBitmap($bitmap,(New-Object Drawing.Rectangle(0,0,$ui.Width,$ui.Height)))
+        $bitmap.Save((Join-Path $PSScriptRoot 'backup-ui-test.png'),[Drawing.Imaging.ImageFormat]::Png)
+        $state = $type.GetMethod('State',$flags)
+        $icons = foreach ($n in 0,1,2,3) {
+            $state.Invoke($ui,@($n,'Test status'))
+            $tray.Icon.Handle.ToInt64()
+        }
+        if (@($icons|Sort-Object -Unique).Count -ne 4) { throw 'Expected different tray icons' }
+        $type.GetField('hide',$flags).GetValue($ui).PerformClick()
+        if($ui.Visible -or !$tray.Visible){throw 'Hide to tray failed'}
+        $type.GetMethod('RestoreWindow',$flags).Invoke($ui,$null)
+        if(!$ui.Visible -or !$tray.Visible){throw 'Restore from tray failed'}
+        'Verified both tabs, four tray icons, hide and restore'
+        $bitmap.Dispose()
+    }
+} finally { $ui.Dispose() }

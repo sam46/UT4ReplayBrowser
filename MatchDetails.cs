@@ -1,0 +1,251 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+
+public sealed class MatchDetails {
+    public string Host {get;set;}
+    public string Mode {get;set;}
+    public string Evidence {get;set;}
+    public List<string> Players {get;set;}
+    public List<string> Bots {get;set;}
+    public string Coverage {get;set;}
+    public int Samples {get;set;}
+    public long Duration {get;set;}
+    public string LocalStamp {get;set;}
+    public MatchDetails() {
+        Players=new List<string>(); Bots=new List<string>();
+        Host=""; Mode=""; Evidence=""; Coverage="Opening";
+    }
+    public bool Contains(string text) {
+        return Host.IndexOf(text,StringComparison.OrdinalIgnoreCase)>=0 ||
+            Mode.IndexOf(text,StringComparison.OrdinalIgnoreCase)>=0 ||
+            Players.Any(s=>s.IndexOf(text,StringComparison.OrdinalIgnoreCase)>=0) ||
+            Bots.Any(s=>s.IndexOf(text,StringComparison.OrdinalIgnoreCase)>=0);
+    }
+    // Build 3525360 replicates fields at bit offsets, not necessarily on byte boundaries.
+    // Validate the packed bit count, FString length and terminator before using a value.
+    static string ReadText(byte[] a,ref int p,int limit) {
+        int bits=0;
+        for(int shift=0;shift<=14;shift+=7) {
+            if(p>=a.Length) return null;
+            int part=a[p++];
+            bits|=(part>>1)<<shift;
+            if((part&1)==0) break;
+            if(shift==14) return null;
+        }
+        if(p+4>a.Length) return null;
+        int len=BitConverter.ToInt32(a,p); p+=4;
+        if(len==0 || len>limit || len< -limit) return null;
+        int bytes=len<0 ? -2*len : len;
+        if(bits!=32+bytes*8 || p+bytes>a.Length || a[p+bytes-1]!=0 || (len<0 && a[p+bytes-2]!=0)) return null;
+        string s=len<0 ? Encoding.Unicode.GetString(a,p,bytes-2) : Encoding.GetEncoding(1252).GetString(a,p,bytes-1);
+        p+=bytes;
+        return s.IndexOf('\0')>=0 ? null : s.Trim();
+    }
+    static string Clean(string text) {
+        return Regex.Replace(Regex.Replace(text,@"<[^>]{0,120}>",""),@"[\p{C}\s]+"," ").Trim();
+    }
+    void Server(string label,string message) {
+        string title=Clean(label);
+        int at=title.IndexOf(" on ",StringComparison.OrdinalIgnoreCase);
+        if(at>0 && at<52) Mode=title.Substring(0,at);
+        var lines=Regex.Split(message,@"\\n|\r?\n").Select(Clean).Where(x=>x.Length>0).ToList();
+        if(title.StartsWith("UTPugs_",StringComparison.OrdinalIgnoreCase)) {
+            var location=Regex.Match(title,@"(?i)_on_([A-Za-z0-9 _-]{1,32})$");
+            Host="UTPugs"+(location.Success?" · "+location.Groups[1].Value:"");
+            Evidence="Server name";
+            return;
+        }
+        if(lines.Count==0) return;
+        string first=lines[0];
+        if(Regex.IsMatch(first,@"\bBeer for Breakfast\b",RegexOptions.IgnoreCase)) Host="Beer for Breakfast";
+        else if(Regex.IsMatch(first,@"\bUnreal Carnage\b",RegexOptions.IgnoreCase)) Host="Unreal Carnage";
+        else if(Regex.IsMatch(first,@"\b(PHOENIX Clan|PHX|Phoenix Germany)\b",RegexOptions.IgnoreCase)) Host="Phoenix";
+        else if(first.Length<=55 && !Regex.IsMatch(first,@"(?i)https?:|discord|[0-9a-f]{24}|\d+\.\d+\.\d+\.\d+|@"))
+            Host=Regex.Replace(first,@"(?i)^Welcome to\s+","").TrimEnd('!');
+        else return;
+        Evidence="Server greeting";
+    }
+    public void Inspect(byte[] data) {
+        Samples++;
+        byte[] a=new byte[data.Length];
+        for(int shift=0;shift<8;shift++) {
+            for(int j=0;j<data.Length-1;j++) a[j]=(byte)((data[j]>>shift)|(data[j+1]<<(8-shift)));
+            if(a.Length>0) a[a.Length-1]=(byte)(data[data.Length-1]>>shift);
+            if(Mode=="" && Encoding.ASCII.GetString(a,0,Math.Min(a.Length,65536)).Contains("ElimPlus_C\0"))
+                Mode="ElimPlus";
+            for(int j=0;j<a.Length-10;j++) {
+                if(a[j]!=0x24 && a[j]!=0x2c) continue;
+                int p=j+1;
+                bool isPlayer=a[j]==0x24;
+                string text=ReadText(a,ref p,isPlayer?65:256);
+                if(String.IsNullOrEmpty(text) || p+2>=a.Length) continue;
+                if(!isPlayer) {
+                    if(a[p++]!=0x2e) continue;
+                    var motd=ReadText(a,ref p,8192);
+                    if(motd!=null && (text.IndexOf(" on ",StringComparison.OrdinalIgnoreCase)>0 ||
+                        text.StartsWith("UTPugs_",StringComparison.OrdinalIgnoreCase))) Server(text,motd);
+                    continue;
+                }
+                // UTPlayerState.PlayerName followed by PlayerId, bIsABot or bOnlySpectator.
+                bool player=a[p]==0x26 && a[p+1]==0x40 && p+8<a.Length;
+                if(player) p+=6;
+                bool bot=a[p]==0x2a && a[p+1]==2 && (a[p+2]&1)!=0;
+                if(!player && !bot) continue;
+                if(a[p]==0x30 && a[p+1]==2 && (a[p+2]&1)!=0) continue;
+                if(player && !bot && a[p]!=0x34 && a[p]!=0x32 && a[p]!=0x2c && a[p]!=0x2e && a[p]!=0x36 && a[p]!=0) continue;
+                text=Regex.Replace(text,@"\p{C}","").Trim();
+                if(text.Length==0 || Replay.ValidID(text) || text=="DemoRecSpectator") continue;
+                var group=bot?Bots:Players;
+                if(group.Count<256 && !group.Contains(text,StringComparer.OrdinalIgnoreCase)) group.Add(text);
+            }
+        }
+        Players.Sort(StringComparer.OrdinalIgnoreCase);
+        Bots.Sort(StringComparer.OrdinalIgnoreCase);
+    }
+    public static MatchDetails FromArchive(string path,Replay r,CancellationToken token) {
+        var d=new MatchDetails { Duration=r.demoTimeInMs, Coverage="Full recording" };
+        using(var input=File.OpenRead(Path.Combine(path,r.sessionName+".demo"))) {
+            // A small overlap preserves unaligned fields that straddle a block boundary.
+            byte[] buf=new byte[1024*1024]; int carry=0;
+            while(true) {
+                token.ThrowIfCancellationRequested();
+                int n=input.Read(buf,carry,buf.Length-carry);
+                if(n==0) break;
+                int length=carry+n;
+                if(length<buf.Length) {var last=new byte[length];Buffer.BlockCopy(buf,0,last,0,length);d.Inspect(last);}
+                else d.Inspect(buf);
+                carry=Math.Min(20000,length);
+                Buffer.BlockCopy(buf,length-carry,buf,0,carry);
+            }
+        }
+        string checkpoints=Path.Combine(path,"checkpoints");
+        if(Directory.Exists(checkpoints)) foreach(string file in Directory.EnumerateFiles(checkpoints,"checkpoint*")) {
+            token.ThrowIfCancellationRequested();
+            if(new FileInfo(file).Length<=32*1024*1024) d.Inspect(File.ReadAllBytes(file));
+        }
+        return d;
+    }
+}
+
+public static class MatchReader {
+    const string Host="https://replayserver.azurewebsites.net/";
+    internal static string Cache=Path.Combine(Path.GetDirectoryName(typeof(MatchReader).Assembly.Location),".replay-details");
+    static readonly HttpClient Client=new HttpClient(new HttpClientHandler { UseCookies=false, AllowAutoRedirect=false,
+        AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate }) {
+        Timeout=TimeSpan.FromSeconds(20), MaxResponseContentBufferSize=32*1024*1024 };
+    static readonly SemaphoreSlim Gate=new SemaphoreSlim(1,1);
+    static DateTime next;
+    static string FileName(Replay r) {
+        if(!Replay.ValidID(r.sessionName)) throw new InvalidDataException("Invalid replay ID");
+        return Path.Combine(Cache,r.sessionName+".json");
+    }
+    public static MatchDetails Cached(Replay r) {
+        try {
+            var file=FileName(r);
+            if(!File.Exists(file) || new FileInfo(file).Length>256000) return null;
+            var d=new JavaScriptSerializer().Deserialize<MatchDetails>(File.ReadAllText(file));
+            if(d==null || d.Duration!=r.demoTimeInMs || d.Players==null || d.Bots==null || d.Host==null || d.Mode==null ||
+                d.Players.Concat(d.Bots).Any(String.IsNullOrWhiteSpace) ||
+                d.Coverage=="Opening" || (d.Coverage!="Full recording" && d.Host=="" && d.Mode=="")) return null;
+            return d;
+        } catch(Exception) {return null;}
+    }
+    public static void Store(Replay r,MatchDetails d) {
+        if(r.bIsLive) return;
+        try {
+            Directory.CreateDirectory(Cache);
+            lock(Gate) {
+                var old=Cached(r);
+                if(old!=null && d.Coverage!="Full recording" && (old.Coverage=="Full recording" || old.Samples>d.Samples)) return;
+                ReplayArchive.Atomic(FileName(r), Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(d)));
+            }
+        } catch(IOException) {} catch(UnauthorizedAccessException) {}
+    }
+    static async Task<byte[]> Get(string url,CancellationToken token) {
+        await Gate.WaitAsync(token).ConfigureAwait(false);
+        try {
+            var wait=next-DateTime.UtcNow;
+            if(wait.TotalSeconds>3) throw new IOException("Replay service busy. Try later.");
+            if(wait.TotalMilliseconds>=1) await Task.Delay(wait,token).ConfigureAwait(false);
+            using(var res=await Client.GetAsync(url,token).ConfigureAwait(false)) {
+                next=DateTime.UtcNow.AddMilliseconds(300);
+                if((int)res.StatusCode==429 || (int)res.StatusCode==503) {
+                    var retry=res.Headers.RetryAfter;
+                    var until=DateTimeOffset.UtcNow.AddMinutes(5);
+                    if(retry!=null) {
+                        var requested=retry.Date ?? DateTimeOffset.UtcNow.Add(retry.Delta??TimeSpan.Zero);
+                        if(requested>until) until=requested;
+                    }
+                    next=until.UtcDateTime;
+                    throw new IOException("Replay service busy. Try later.");
+                }
+                res.EnsureSuccessStatusCode();
+                var bytes=await res.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                if(bytes.Length==0) throw new InvalidDataException("No replay data");
+                return bytes;
+            }
+        } finally { Gate.Release(); }
+    }
+    public static string Stamp(string path, Replay r) {
+        if(!Replay.ValidID(r.sessionName)) throw new InvalidDataException("Invalid ID");
+        var demo=new FileInfo(Path.Combine(path,r.sessionName+".demo"));
+        string stamp="2-"+demo.Length+"-"+demo.LastWriteTimeUtc.Ticks+"-"+File.GetLastWriteTimeUtc(Path.Combine(path,"SHA256SUMS.txt")).Ticks;
+        var checkpoints=new DirectoryInfo(Path.Combine(path,"checkpoints"));
+        if(!checkpoints.Exists) return stamp;
+        var files=checkpoints.GetFiles("checkpoint*");
+        return stamp+"-"+checkpoints.LastWriteTimeUtc.Ticks+"-"+files.Length+"-"+files.Sum(f=>f.Length)+"-"+
+            files.Aggregate(0L,(value,file)=>value^file.LastWriteTimeUtc.Ticks);
+    }
+    public static MatchDetails Local(string path,Replay r,CancellationToken token,MatchDetails old) {
+        string stamp=Stamp(path,r);
+        if(old!=null && old.Coverage=="Full recording" && old.LocalStamp==stamp && old.Duration==r.demoTimeInMs) return old;
+        var result=MatchDetails.FromArchive(path,r,token);
+        token.ThrowIfCancellationRequested();
+        if(Stamp(path,r)!=stamp) throw new IOException("Replay changed during indexing.");
+        result.LocalStamp=stamp;
+        Store(r,result);
+        return result;
+    }
+    public static async Task<MatchDetails> Read(Replay r,string archive,bool savedOnly,bool deep,CancellationToken token) {
+        if(!Replay.ValidID(r.sessionName)) throw new InvalidDataException("Invalid ID");
+        var local=Path.Combine(archive,"Matches",r.sessionName);
+        var previous=Cached(r);
+        if(File.Exists(Path.Combine(local,r.sessionName+".demo"))) {
+            return Local(local,r,token,previous);
+        }
+        if(savedOnly) throw new IOException("Saved replay unavailable.");
+        if(previous!=null && previous.Coverage=="Full recording") return previous;
+        if(previous!=null && !deep && previous.Coverage!="Opening") return previous;
+        string url=Host+"replay/"+r.sessionName+"/";
+        var d=previous??new MatchDetails {Duration=r.demoTimeInMs};
+        if(previous==null) {
+            d.Inspect(await Get(url+"file/stream.0",token).ConfigureAwait(false));
+            Store(r,d);
+        }
+        try {
+            var text=Encoding.UTF8.GetString(await Get(url+"event?group=checkpoint",token).ConfigureAwait(false));
+            var checkpoints=new JavaScriptSerializer().Deserialize<ReplayArchive.Points>(text);
+            var sorted=checkpoints.events.Where(p=>Replay.ValidID(p.id)).OrderBy(p=>p.time1).ToArray();
+            if(sorted.Length>0) {
+                var selected=deep ? sorted : sorted.Skip(sorted.Length-1);
+                foreach(var point in selected) {
+                    token.ThrowIfCancellationRequested();
+                    d.Inspect(await Get(Host+"event/"+point.id,token).ConfigureAwait(false));
+                }
+            }
+            d.Coverage=sorted.Length==0?"Opening only":deep?"All checkpoints":"Opening + last checkpoint";
+            Store(r,d);
+        } catch(OperationCanceledException) {throw;}
+          catch(Exception) {if(deep) throw;}
+        return d;
+    }
+}

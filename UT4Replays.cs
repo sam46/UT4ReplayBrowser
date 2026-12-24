@@ -1,0 +1,199 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+public sealed class ReplayList {
+    public List<Replay> replays { get; set; }
+}
+
+public sealed class Replay {
+    public string app { get; set; }
+    public int changelist { get; set; }
+    public string friendlyName { get; set; }
+    public string sessionName { get; set; }
+    public string timestamp { get; set; }
+    public long demoTimeInMs { get; set; }
+    public bool bIsLive { get; set; }
+    [ScriptIgnore] public DateTime LocalTime { get; private set; }
+
+    public static bool ValidID(string id) {
+        return id != null && Regex.IsMatch(id, @"\A[0-9A-Fa-f]{32}\z");
+    }
+    public string Command() {
+        if (!ValidID(sessionName)) throw new InvalidDataException("Invalid replay ID.");
+        return "demoplay " + sessionName;
+    }
+    public static List<Replay> Parse(string json) {
+        var data = new JavaScriptSerializer().Deserialize<ReplayList>(json);
+        if (data == null || data.replays == null) throw new InvalidDataException("Unexpected replay list.");
+        var rows = new List<Replay>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in data.replays) {
+            DateTimeOffset time;
+            if (row == null || row.app != "UnrealTournament" || row.changelist != 3525360 ||
+                !ValidID(row.sessionName) || row.demoTimeInMs < 0 || row.demoTimeInMs > 86400000 ||
+                !DateTimeOffset.TryParse(row.timestamp, CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal, out time) || !seen.Add(row.sessionName)) continue;
+            row.LocalTime = time.LocalDateTime;
+            row.friendlyName = Regex.Replace(row.friendlyName ?? "", @"\p{C}", " ").Trim();
+            if (row.friendlyName.Length == 0) row.friendlyName = "(untitled)";
+            rows.Add(row);
+        }
+        if (rows.Count == 0 && data.replays.Count > 0) throw new InvalidDataException("No compatible replay records.");
+        return rows.OrderByDescending(r => r.LocalTime).ToList();
+    }
+}
+
+public sealed partial class Browser : Form {
+    const string Endpoint = ReplayArchive.Listing;
+    static readonly string Cache = Path.Combine(Path.GetDirectoryName(typeof(Browser).Assembly.Location), "replay-list.cache.json");
+    static readonly HttpClient Client = new HttpClient(new HttpClientHandler {
+        AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+    }) { Timeout = TimeSpan.FromSeconds(25), MaxResponseContentBufferSize = 2 * 1024 * 1024 };
+    readonly TextBox search = new TextBox();
+    readonly ComboBox filter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+    readonly ListView list = new ListView { View = View.Details, FullRowSelect = true, MultiSelect = false,
+        HideSelection = false, HeaderStyle = ColumnHeaderStyle.Nonclickable, BorderStyle = BorderStyle.FixedSingle };
+    readonly Label count = new Label { TextAlign = ContentAlignment.MiddleLeft };
+    readonly Label status = new Label { TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
+    readonly Button copy = new Button { Text = "Copy play command", Enabled = false };
+    readonly Button recent = new Button { Text = "Refresh recent" };
+    readonly Button mine = new Button { Text = "My replays…" };
+    readonly Button saved = new Button { Text = "Saved matches" };
+    readonly Label hint = new Label { TextAlign = ContentAlignment.MiddleLeft };
+    const string PlayHint = "Select a match, copy the command, then press ~ in UT4, paste and press Enter.";
+    bool showingSaved;
+    List<Replay> rows = new List<Replay>();
+    string source = "Recent matches";
+
+    [STAThread]
+    public static void Main() {
+        ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        using (var browser = new Browser()) Application.Run(browser);
+    }
+    public Browser() {
+        Text = "UT4  /  Replay browser";
+        Font = new Font("Segoe UI", 10);
+        AutoScaleMode = AutoScaleMode.Font;
+        StartPosition = FormStartPosition.CenterScreen;
+        BackColor = Color.FromArgb(245,247,250);
+        ForeColor = Color.FromArgb(24,38,60);
+        ClientSize = new Size(900,650);
+        MinimumSize = new Size(830,675);
+        browsePage.BackColor = backupPage.BackColor = BackColor;
+        retentionPage.BackColor=BackColor;
+        tabs.TabPages.AddRange(new[] { browsePage, backupPage, retentionPage });
+        Controls.Add(tabs);
+        tabs.CreateControl();
+        backupPage.Bounds = browsePage.Bounds = tabs.DisplayRectangle;
+        SetupBackups();
+        MinimumSize=new Size(1024,675);
+        ClientSize=new Size(Math.Min(1210,Screen.FromControl(this).WorkingArea.Width-28),Math.Min(736,Screen.FromControl(this).WorkingArea.Height-54));
+        PerformLayout();
+        BuildBrowser();
+        retentionPage.Bounds=tabs.DisplayRectangle;
+        BuildRetention();
+        Disposed+=delegate { if(library!=null) library.Dispose(); };
+        Shown += async delegate {
+            StartLibrary();
+            if (resume) ToggleBackup(false);
+            try {
+                if (File.Exists(Cache)) {
+                    rows = Replay.Parse(File.ReadAllText(Cache));
+                    source = "Cached recent matches";
+                    status.Text = "Public list saved " + File.GetLastWriteTime(Cache).ToString("g");
+                    RenderRows();
+                }
+            } catch (Exception) { status.Text = "Could not read the saved list."; }
+            if (!offlineTest && (rows.Count == 0 || DateTime.UtcNow - File.GetLastWriteTimeUtc(Cache) > TimeSpan.FromMinutes(5)))
+                await RefreshList(null);
+        };
+    }
+    void Place(Control c, int x, int y, int width, int height, AnchorStyles anchor) {
+        c.SetBounds(x,y,width,height);
+        c.Anchor = anchor;
+        browsePage.Controls.Add(c);
+    }
+    void CopySelection() {
+        if (list.SelectedItems.Count != 1) return;
+        Replay r=(Replay)list.SelectedItems[0].Tag;
+        if (!showingSaved) { CopyText(r.Command()); return; }
+        try {
+            string path=Path.Combine(archive,"Matches",r.sessionName);
+            if (!Directory.Exists(path)) throw new DirectoryNotFoundException("Backup folder unavailable.");
+            Process.Start(new ProcessStartInfo { FileName=path,UseShellExecute=true });
+        } catch (Exception ex) { status.Text=ex.Message; }
+    }
+    void CopyText(string text) {
+        try {
+            Clipboard.SetText(text);
+            status.Text = "Copied   " + text + "    ·    Paste in the UT4 console.";
+        } catch (System.Runtime.InteropServices.ExternalException) {
+            status.Text = "Clipboard busy. Try copying again.";
+        }
+    }
+    async Task MyMatches() {
+        string id;
+        try {
+            var cloud = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                @"UnrealTournament\Saved\Cloud");
+            var ids = Directory.GetDirectories(cloud).Select(p => Path.GetFileName(p)).Where(Replay.ValidID).ToArray();
+            if (ids.Length != 1) { status.Text = "No single UT4 account found. Use the public list instead."; return; }
+            id = ids[0];
+        } catch (Exception) { status.Text = "Could not locate a UT4 account folder."; return; }
+        if (MessageBox.Show(this, "Send the UT4 account ID from your Saved\\Cloud folder to replayserver.azurewebsites.net to filter matches? Personal results stay in memory only.",
+            "My replays", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+            await RefreshList(id);
+    }
+    async Task RefreshList(string id) {
+        recent.Enabled = mine.Enabled = false;
+        int request=++refreshRequest;
+        status.Text = "Loading " + (id == null ? "recent matches" : "your matches") + "…  You can still use the current list.";
+        try {
+            var timer = Stopwatch.StartNew();
+            string json = await Client.GetStringAsync(Endpoint + (id == null ? "" : "&user=" + id));
+            if (IsDisposed || Disposing || request!=refreshRequest) return;
+            var next = Replay.Parse(json);
+            if (id == null && next.Count == 0 && rows.Count > 0) {
+                status.Text = "Server returned no matches. Keeping the current list.";
+                return;
+            }
+            rows = next;
+            if (showingSaved) {
+                filter.Visible=indexButton.Visible=true; playerFilter.Visible=false;
+                hint.Text=PlayHint; copy.Text="Copy play command";
+            }
+            showingSaved=false;
+            source = id == null ? "Recent matches" : "My replays";
+            RenderRows();
+            status.Text = String.Format("{0} matches received in {1:0.00} s   ·   {2:t} local time", rows.Count,timer.Elapsed.TotalSeconds,DateTime.Now);
+            if (id == null && rows.Count > 0) {
+                try {
+                    string temp = Cache + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    try {
+                        File.WriteAllText(temp, json);
+                        if (File.Exists(Cache)) File.Replace(temp,Cache,null);
+                        else File.Move(temp,Cache);
+                    } finally { if (File.Exists(temp)) File.Delete(temp); }
+                } catch (Exception) { status.Text += "   ·   Could not save cache."; }
+            }
+        } catch (Exception ex) {
+            if (!IsDisposed && request==refreshRequest) status.Text = "Refresh failed. List unchanged. " +
+                (ex is TaskCanceledException ? "Request timed out." : "Check your connection or try again later.");
+        } finally {
+            if (!IsDisposed && request==refreshRequest) recent.Enabled = mine.Enabled = true;
+        }
+    }
+}

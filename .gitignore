@@ -1,0 +1,15 @@
+# Only application source, documentation and test scripts belong in this repository.
+/*
+!/.gitignore
+!/README.md
+!/Build.ps1
+!/Test-Replays.ps1
+!/ArchiveTests.cs
+!/BackupTab.cs
+!/LibraryIndex.cs
+!/MatchDetails.cs
+!/MatchPanel.cs
+!/ReplayArchive.cs
+!/Retention.cs
+!/RetentionTab.cs
+!/UT4Replays.cs

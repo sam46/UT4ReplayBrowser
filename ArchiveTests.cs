@@ -1,0 +1,206 @@
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Text;
+
+sealed class ArchiveTests : HttpMessageHandler {
+    static readonly string A = new string('a',32), B = new string('b',32);
+    public int polls, files;
+    public bool later;
+    public string failed;
+    public bool busy;
+    Replay Row(string id, bool live) {
+        return new Replay { app="UnrealTournament",changelist=3525360,sessionName=id,
+            friendlyName="Map",timestamp="2026-12-20T00:00:00Z",demoTimeInMs=2000,bIsLive=live };
+    }
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken token) {
+        token.ThrowIfCancellationRequested();
+        var r=new HttpResponseMessage(HttpStatusCode.OK);
+        string path=req.RequestUri.AbsolutePath;
+        if (req.Method!=HttpMethod.Get) throw new Exception("Expected GET");
+        if (req.RequestUri.AbsoluteUri==ReplayArchive.Listing) {
+            polls++;
+            if (busy) r.StatusCode=(HttpStatusCode)429;
+            r.Content=new StringContent(new JavaScriptSerializer().Serialize(new { replays = new[]{
+                Row(A,false),Row(A,false),Row(B,!later || polls==1),Row("../invalid",false)
+            }}));
+        } else {
+            files++;
+            if (path.EndsWith("/event")) {
+                r.Content=new StringContent("{\"events\":[{\"id\":\""+A+"\",\"meta\":\"1\",\"time1\":1000,\"time2\":1000}]}");
+            } else {
+                byte[] data;
+                if (path.EndsWith("/replay.header")) {
+                    data=new byte[24]; BitConverter.GetBytes(0x2CF5A13D).CopyTo(data,0);data[12]=2;
+                } else if (path.Contains("/file/stream.")) {
+                    int n=Int32.Parse(path.Substring(path.Length-1));
+                    r.Headers.Add("NumChunks","2");r.Headers.Add("Time","2000");
+                    r.Headers.Add("MTime1",(1000*n).ToString());r.Headers.Add("MTime2",(1000*n+1000).ToString());
+                    data=new byte[]{(byte)n,2,3};
+                } else if (path=="/event/"+A) {
+                    using(var memory=new MemoryStream())
+                    using(var w=new BinaryWriter(memory)) {
+                        w.Write((byte)0x2c);AddString(w,"Deathmatch on DM-Test");
+                        w.Write((byte)0x2e);AddString(w,"Unreal Carnage");
+                        w.Write((byte)0x24);AddString(w,"Pilot Ω",true);
+                        w.Write(new byte[]{0x26,0x40,1,1,0,0,0x34,0x91,4});
+                        data=memory.ToArray();
+                    }
+                }
+                else throw new Exception("Unexpected URL");
+                r.Content=new ByteArrayContent(data);
+                r.Content.Headers.ContentType=new MediaTypeHeaderValue("application/octet-stream");
+            }
+            if(failed!=null && path.EndsWith(failed)) r.StatusCode=HttpStatusCode.NotFound;
+        }
+        return Task.FromResult(r);
+    }
+    static void Check(bool ok,string msg) { if(!ok) throw new Exception(msg); }
+    static void AddString(BinaryWriter writer,string text,bool wide=false) {
+        var bytes=(wide?Encoding.Unicode:Encoding.ASCII).GetBytes(text+"\0");
+        int bits=32+bytes.Length*8;
+        while(bits>=128){writer.Write((byte)((bits<<1)|1));bits>>=7;}
+        writer.Write((byte)(bits<<1));
+        writer.Write((wide?-1:1)*(text.Length+1));
+        writer.Write(bytes);
+    }
+    static void TestRoster() {
+        using(var memory=new MemoryStream())
+        using(var w=new BinaryWriter(memory)) {
+            w.Write((byte)0x2c);AddString(w,"Deathmatch on DM-Test");
+            w.Write((byte)0x2e);AddString(w,"<UT.Font>Beer for Breakfast</>\\n(Phoenix, Arizona)");
+            w.Write((byte)0x24);AddString(w,"Example Ω",true);
+            w.Write(new byte[]{0x26,0x40,1,1,0,0,0x34,0x91,4});
+            w.Write((byte)0x24);AddString(w,"BotOne");
+            w.Write(new byte[]{0x2a,2,1});
+            w.Write((byte)0x24);AddString(w,"Spectator");
+            w.Write(new byte[]{0x30,2,1});
+            w.Write((byte)0x24);AddString(w,"Unrelated map label");
+            w.Write(new byte[]{0x2e,0x41,6,2,3,4,5});
+            var data=memory.ToArray();
+            for(int shift=0;shift<8;shift++) {
+                var bits=new byte[data.Length+1];
+                for(int i=0;i<data.Length;i++) {
+                    bits[i]|=(byte)(data[i]<<shift);
+                    bits[i+1]|=(byte)(data[i]>>(8-shift));
+                }
+                var d=new MatchDetails();
+                d.Inspect(bits);d.Inspect(bits);
+                Check(d.Players.Count==1 && d.Players[0]=="Example Ω" && d.Bots.Count==1 && d.Bots[0]=="BotOne","roster alignment "+shift);
+                Check(d.Host=="Beer for Breakfast" && d.Mode=="Deathmatch" && d.Contains("example"),"server or search");
+            }
+            Console.WriteLine("Roster tests passed at eight bit offsets, including Unicode, bots, spectators, duplicates and host disambiguation.");
+        }
+    }
+    static ReplayArchive Worker(string dir,ArchiveTests server,CancellationToken token) {
+        return new ReplayArchive(dir,null,token) {Transport=new HttpClient(server,false),FreeSpace=()=>long.MaxValue};
+    }
+    static async Task Test(string root) {
+        MatchReader.Cache=Path.Combine(root,"details");
+        TestRoster();
+        var server=new ArchiveTests();
+        var worker=Worker(root,server,CancellationToken.None);
+        await worker.Run(null,true);
+        Check(server.polls==1 && server.files==5 && ReplayArchive.ReadMatches(root).Count==1,File.ReadAllText(Path.Combine(root,"backup.log")));
+        var first=Path.Combine(root,"Matches",A);
+        Check(File.ReadAllBytes(Path.Combine(first,A+".demo")).Length==6,"stream length");
+        using (var input=new BinaryReader(File.OpenRead(Path.Combine(first,"events","event0")))) {
+            int count=input.ReadInt32();
+            Check(System.Text.Encoding.ASCII.GetString(input.ReadBytes(count)).Contains("\"meta\":\"3\""),"offset");
+        }
+        await Worker(root,server,CancellationToken.None).Run(null,true);
+        Check(server.files==5 && server.polls==2,"duplicate download");
+        Console.WriteLine("One-time snapshot, live exclusion, deduplication, local checkpoint and saved view passed.");
+        server.polls=0;server.later=true;
+        var captured=new System.Collections.Concurrent.ConcurrentDictionary<string,MatchDetails>();
+        var index=new LibraryIndex(root,update=>{foreach(var pair in update.Indexed)captured[pair.Key]=pair.Value;});
+        Check(SpinWait.SpinUntil(()=>captured.ContainsKey(A),4000),"initial local indexing");
+        Check(captured[A].Players.Contains("Pilot Ω") && captured[A].Host=="Unreal Carnage","archive roster");
+        var cached=MatchReader.Cached(server.Row(A,false));
+        Check(cached!=null && Object.ReferenceEquals(cached,MatchReader.Local(first,server.Row(A,false),CancellationToken.None,cached)),"reuse local cache");
+        using(var cts=new CancellationTokenSource(12000)) {
+            var auto=Worker(root,server,cts.Token);
+            auto.Saved=index.Enqueue;
+            auto.Interval=TimeSpan.FromMilliseconds(1200);
+            var job=auto.Run(null,false);
+            while(!job.IsCompleted && !Directory.Exists(Path.Combine(root,"Matches",B))) await Task.Delay(50);
+            cts.Cancel();
+            try {await job;} catch(OperationCanceledException){}
+            Check(ReplayArchive.ReadMatches(root).Count==2 && server.polls>=2 && server.files==10,"automatic polling");
+        }
+        Check(SpinWait.SpinUntil(()=>captured.ContainsKey(B),4000),"index callback after automatic backup");
+        index.Dispose();await index.Completion;
+        Console.WriteLine("Background backfill, saved player and host, persistent cache and immediate indexing after download passed.");
+        Console.WriteLine("Automatic discovery after a live match finished, clean cancellation and lock release passed.");
+        var low=Worker(root,server,CancellationToken.None);
+        low.FreeSpace=()=>ReplayArchive.Reserve;
+        try {await low.Run(null,true);throw new Exception("Expected low disk stop");} catch(IOException){}
+        server.busy=true;
+        try {await Worker(root,server,CancellationToken.None).Run(null,true);throw new Exception("Expected throttle");} catch(IOException){}
+        Console.WriteLine("Disk reserve and rate limit checks passed.");
+        string partial=Path.Combine(root,"interrupted");
+        var broken=new ArchiveTests {failed="stream.1"};
+        var previous=Worker(partial,broken,CancellationToken.None);
+        try {await previous.Save(broken.Row(A,false));throw new Exception("Expected failure");} catch(IOException){}
+        Check(ReplayArchive.ReadMatches(partial).Count==0,"incomplete published");
+        broken.failed=null;
+        await Worker(partial,broken,CancellationToken.None).Save(broken.Row(A,false));
+        Check(broken.files==6 && ReplayArchive.ReadMatches(partial).Count==1,"failed resume");
+        Console.WriteLine("Failed chunk stayed pending and resumed from the last committed chunk.");
+        await TestPolicy(root,server,captured[A]);
+    }
+    static async Task TestPolicy(string root,ArchiveTests server,MatchDetails d) {
+        var rule=new MatchRule {Players=new[]{"Someone","PILOT Ω"},Servers=new[]{"Phoenix"}};
+        Check(rule.Evaluate(d)==Verdict.Keep,"OR player");
+        rule.RequireBoth=true;
+        Check(rule.Evaluate(d)==Verdict.Exclude,"AND host");
+        rule.Servers=new[]{"unreal carnage","Phoenix"};
+        Check(rule.Evaluate(d)==Verdict.Keep,"multiple hosts");
+        rule.Players=new[]{"Pilot"};
+        Check(rule.Evaluate(d)==Verdict.Exclude,"exact name");
+        Check(rule.Evaluate(new MatchDetails{Host="Phoenix"})==Verdict.Unknown && rule.Evaluate(null)==Verdict.Unknown,"missing names");
+        var state=Path.Combine(root,"rules");
+        var engine=new Retention(root,state);
+        var row=server.Row(A,false);string note;
+        Check(!engine.Inspect(row,d,CancellationToken.None,out note) && !engine.Skipped(A),"off by default");
+        engine.Set(rule);
+        engine=new Retention(root,state);
+        Check(engine.Active!=null && new Retention(Path.Combine(root,"elsewhere"),state).Active==null,"archive-specific rule");
+        Check(!engine.Inspect(row,d,CancellationToken.None,out note) && note.StartsWith("Due "),"grace period");
+        var later=DateTime.UtcNow.AddHours(25);engine.UtcNow=()=>later;
+        string path=Path.Combine(root,"Matches",A);
+        string extra=Path.Combine(path,"notes.txt");
+        File.WriteAllText(extra,"personal");
+        Check(!engine.Inspect(row,d,CancellationToken.None,out note) && File.Exists(extra) && note.StartsWith("Protected"),"extra file protection");
+        File.Delete(extra);
+        string header=Path.Combine(path,A+".header");
+        var bytes=File.ReadAllBytes(header);File.AppendAllText(header,"change");
+        Check(!engine.Inspect(row,d,CancellationToken.None,out note) && note.StartsWith("Protected"),"checksum protection");
+        File.WriteAllBytes(header,bytes);
+        var removed=new ManualResetEventSlim();
+        var job=new LibraryIndex(root,update=>{if(update.Removed.Contains(A)) removed.Set();},engine);
+        Check(removed.Wait(6000),"automatic retention after grace");
+        job.Dispose();await job.Completion;
+        Check(!Directory.Exists(path) && engine.Skipped(A),"removed marker");
+        var worker=Worker(root,server,CancellationToken.None);worker.Policy=engine;
+        Check(worker.Enqueue(new[]{row})==0,"excluded replay downloaded twice");
+        engine.Set(null);
+        Check(worker.Enqueue(new[]{row})==1,"disable retention resets suppression");
+        Console.WriteLine("OR/AND search, exact names, unknown metadata, grace, archive isolation, checksum safeguards, removal and download suppression passed.");
+    }
+    public static void Main() {
+        var parent=AppDomain.CurrentDomain.BaseDirectory;
+        var root=Directory.CreateDirectory(Path.Combine(parent,"UT4-archive-test-"+Guid.NewGuid().ToString("N")));
+        try {Test(root.FullName).GetAwaiter().GetResult();}
+        catch (Exception ex) {Console.Error.WriteLine(ex);Environment.ExitCode=1;}
+        finally {
+            if (root.Parent.FullName==new DirectoryInfo(parent).FullName.TrimEnd(Path.DirectorySeparatorChar)
+                && root.Name.StartsWith("UT4-archive-test-")) root.Delete(true);
+        }
+    }
+}

@@ -1,0 +1,301 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+public sealed partial class Browser {
+    readonly Dictionary<string,MatchDetails> details=new Dictionary<string,MatchDetails>(StringComparer.OrdinalIgnoreCase);
+    readonly ComboBox hostFilter=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList};
+    readonly Button indexButton=new Button {Text="Index list"};
+    readonly Button more=new Button {Text="Scan checkpoints",Enabled=false};
+    readonly Button rosterCopy=new Button {Text="Copy names",Enabled=false};
+    readonly Label indexInfo=new Label {TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
+    readonly Label matchTitle=new Label {Font=new Font("Segoe UI",13,FontStyle.Bold),AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
+    readonly Label matchHost=new Label {Font=new Font("Segoe UI",10,FontStyle.Bold),AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
+    readonly Label matchMode=new Label {AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
+    readonly Label rosterTitle=new Label {Font=new Font("Segoe UI",10,FontStyle.Bold),TextAlign=ContentAlignment.MiddleLeft};
+    readonly Label coverage=new Label {AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
+    readonly ListBox people=new ListBox {BorderStyle=BorderStyle.None,IntegralHeight=false,ItemHeight=23,HorizontalScrollbar=true};
+    readonly ToolTip tips=new ToolTip();
+    CancellationTokenSource selection, indexing;
+    List<Replay> detailRows;
+    bool drawing, offlineTest=false;
+    int order=-1;
+    bool descending;
+    string selectedID;
+
+    void BuildBrowser() {
+        const AnchorStyles l=AnchorStyles.Left,r=AnchorStyles.Right,t=AnchorStyles.Top,b=AnchorStyles.Bottom;
+        int w=browsePage.ClientSize.Width, h=browsePage.ClientSize.Height;
+        int panelX=w-330, grid=panelX-34;
+        var title=new Label {Text="Match replays",Font=new Font("Segoe UI",18,FontStyle.Bold),TextAlign=ContentAlignment.MiddleLeft};
+        var exit=new Button {Text="Copy disconnect"};
+        filter.Items.AddRange(new object[]{"Finished","Live","All matches"});filter.SelectedIndex=0;
+        hostFilter.Items.Add("All servers");hostFilter.SelectedIndex=0;
+        hint.Text=PlayHint;
+        copy.BackColor=Color.FromArgb(24,77,153);copy.ForeColor=Color.White;copy.FlatStyle=FlatStyle.Flat;
+        Place(title,20,10,255,44,l|t);
+        Place(count,270,15,w-765,36,l|r|t);
+        Place(saved,w-480,14,150,36,r|t);
+        Place(recent,w-322,14,150,36,r|t);
+        Place(mine,w-164,14,144,36,r|t);
+        Place(new Label {Text="Search",TextAlign=ContentAlignment.MiddleLeft},22,64,62,30,l|t);
+        Place(search,85,67,w-642,28,l|r|t);
+        Place(hostFilter,w-545,67,210,28,r|t);
+        Place(filter,w-323,67,146,28,r|t);
+        Place(indexButton,w-164,62,144,36,r|t);
+        playerFilter.Visible=false;
+        Place(playerFilter,w-323,67,303,28,r|t);
+        tips.SetToolTip(playerFilter,"Pick a player or type the start of their name to filter the local archive.");
+        playerFilter.SelectedIndexChanged+=delegate {if(!drawing && showingSaved) RenderRows();};
+        Place(indexInfo,21,103,w-246,28,l|r|t);
+        Place(ruleButton,w-214,101,194,32,r|t);
+        ruleButton.Click+=delegate {
+            if(searchRule==null) tabs.SelectedTab=retentionPage;
+            else {searchRule=null;ruleButton.Text="Player / server rules…";tips.SetToolTip(ruleButton,"Choose players and servers.");RenderRows();}
+        };
+        Place(list,20,140,grid,h-248,t|b|l|r);
+        Place(hint,20,h-103,grid,42,l|b|r);
+        Place(status,20,h-56,grid-364,42,l|b|r);
+        Place(exit,panelX-368,h-55,158,38,b|r);
+        Place(copy,panelX-202,h-55,188,38,b|r);
+        var panel=new Panel {BackColor=Color.White,BorderStyle=BorderStyle.FixedSingle};
+        Place(panel,panelX,140,310,h-157,r|t|b);
+        int ph=panel.ClientSize.Height;
+        Action<Control,int,int,int,int,AnchorStyles> put=(c,x,y,width,height,anc)=>{
+            c.SetBounds(x,y,width,height); c.Anchor=anc; panel.Controls.Add(c);
+        };
+        put(matchTitle,14,10,280,36,l|t);
+        put(matchHost,16,48,278,26,l|t);
+        put(matchMode,16,74,278,25,l|t);
+        put(new Label{BackColor=Color.FromArgb(210,220,233)},15,107,278,1,l|t);
+        put(rosterTitle,16,114,278,29,l|t);
+        put(people,16,149,277,ph-291,l|t|b);
+        put(coverage,16,ph-138,278,78,l|b);
+        put(more,12,ph-49,157,36,l|b);
+        put(rosterCopy,175,ph-49,121,36,l|b);
+        coverage.ForeColor=indexInfo.ForeColor=Color.FromArgb(65,88,115);
+        people.ForeColor=ForeColor;
+        people.Font=new Font("Segoe UI",10.5f);
+        matchHost.ForeColor=Color.FromArgb(24,77,153);
+        tips.SetToolTip(search,"Filter loaded matches by map, player, server, mode or replay ID.");
+        tips.SetToolTip(people,"Double-click a name to search this list for that player.");
+        tips.SetToolTip(indexButton,"Fetch opening data and the latest checkpoint for unindexed matches. Results stay on this PC.");
+        tips.SetToolTip(more,"Check intermediate snapshots for players who joined and left between the first and last samples.");
+        list.HeaderStyle=ColumnHeaderStyle.Clickable;
+        list.ShowItemToolTips=true;
+        list.Columns.Add("Local start",128);
+        list.Columns.Add("Map",210);
+        list.Columns.Add("Server",144);
+        list.Columns.Add("Mode",135);
+        list.Columns.Add("Players",72,HorizontalAlignment.Center);
+        list.Columns.Add("Length",70,HorizontalAlignment.Right);
+        Action resize=delegate {
+            if(list.Columns.Count!=6) return;
+            int width=list.ClientSize.Width;
+            list.Columns[2].Width=width<740?119:144;
+            list.Columns[3].Width=width<740?100:135;
+            list.Columns[1].Width=Math.Max(105,width-128-list.Columns[2].Width-list.Columns[3].Width-72-70-23);
+        };
+        resize();
+        Resize+=delegate {if(list.IsHandleCreated)resize();};
+        list.ColumnClick+=(s,e)=>{descending=order==e.Column?!descending:e.Column==0 || e.Column>=4;order=e.Column; RenderRows();};
+        search.TextChanged+=delegate {RenderRows();};
+        filter.SelectedIndexChanged+=delegate {RenderRows();};
+        hostFilter.SelectedIndexChanged+=delegate {if(!drawing) RenderRows();};
+        list.SelectedIndexChanged+=delegate {if(!drawing) SelectMatch();};
+        list.ItemActivate+=delegate {CopySelection();};
+        copy.Click+=delegate {CopySelection();};
+        exit.Click+=delegate {CopyText("disconnect");};
+        recent.Click+=async delegate {await RefreshList(null);};
+        saved.Click+=delegate {ReadArchive();};
+        mine.Click+=async delegate {await MyMatches();};
+        indexButton.Click+=delegate {IndexList();};
+        more.Click+=delegate {SelectMatch(true);};
+        rosterCopy.Click+=delegate {
+            var d=Find(selectedID);
+            if(d==null || d.Players.Count==0) return;
+            try { Clipboard.SetText(String.Join(Environment.NewLine,d.Players));status.Text="Player names copied."; }
+            catch(System.Runtime.InteropServices.ExternalException) {status.Text="Clipboard busy. Try again.";}
+        };
+        people.DoubleClick+=delegate {
+            var d=Find(selectedID);
+            if(d!=null && people.SelectedIndex>=0 && people.SelectedIndex<d.Players.Count)
+                search.Text=d.Players[people.SelectedIndex];
+        };
+        Disposed+=delegate { CancelReads(); tips.Dispose(); };
+        ShowMatch(null,null);
+    }
+    void CancelReads() {
+        if(selection!=null) selection.Cancel();
+        if(indexing!=null) indexing.Cancel();
+    }
+    MatchDetails Find(string id) {
+        MatchDetails d;return id!=null && details.TryGetValue(id,out d)?d:null;
+    }
+    void ResetIndex() {
+        CancelReads();
+        detailRows=rows; details.Clear();
+        foreach(var row in rows) {
+            MatchDetails d;
+            if(!localDetails.TryGetValue(row.sessionName,out d) && !showingSaved) d=MatchReader.Cached(row);
+            if(d!=null) details[row.sessionName]=d;
+        }
+        hostFilter.Items.Clear();hostFilter.Items.Add("All servers");hostFilter.SelectedIndex=0;
+        foreach(var host in details.Values.Select(d=>d.Host).Where(h=>h.Length>0).Distinct().OrderBy(h=>h))
+            hostFilter.Items.Add(host);
+    }
+    void IndexLabel() {
+        if(showingSaved)
+            indexInfo.Text=LibraryStatus()+"    •    Pick a player or combine search terms like a name, map and server.";
+        else if(indexing==null)
+            indexInfo.Text=details.Count+" of "+rows.Count+" indexed    •    Search by map, player, server or mode. Select a match for details or index the list.";
+    }
+    void ShowMatch(Replay row,MatchDetails d) {
+        people.Items.Clear();
+        matchTitle.Text=row==null?"Match details":row.friendlyName;
+        tips.SetToolTip(matchTitle,matchTitle.Text);
+        matchHost.Text=d==null?"":d.Host.Length>0?d.Host:"Server unknown";
+        tips.SetToolTip(matchHost,d==null?"":d.Evidence+"   "+d.Host);
+        matchMode.Text=d==null?"":(d.Mode.Length>0?d.Mode:"Mode unknown")+"   ·   "+row.LocalTime.ToString("MMM d, HH:mm");
+        rosterTitle.Text=d==null?"":"Players  "+d.Players.Count+"      Bots  "+d.Bots.Count;
+        rosterCopy.Enabled=d!=null && d.Players.Count>0;
+        more.Text="Scan checkpoints";
+        more.Enabled=d!=null && !showingSaved && d.Coverage!="Full recording" && d.Coverage!="All checkpoints";
+        if(d==null) {coverage.Text=row==null?"Select a match to see the server and roster.":"Reading replay data…";return;}
+        foreach(string name in d.Players) people.Items.Add(name);
+        foreach(string name in d.Bots) people.Items.Add("[Bot]  "+name);
+        coverage.Text=d.Coverage+"   ·   "+(d.Host==""?"Host unavailable":d.Evidence)+"\r\n"+
+            (d.Coverage=="Full recording"?"Names detected in the saved replay.":"Snapshots can miss short visits.")+
+            "\r\nDouble-click a player to search.";
+    }
+    void UpdateRow(ListViewItem item,MatchDetails d) {
+        if(d==null) return;
+        item.SubItems[2].Text=d.Host==""?"Unknown":d.Host;
+        item.SubItems[3].Text=d.Mode==""?"Unknown":d.Mode;
+        item.SubItems[4].Text=d.Players.Count.ToString();
+        item.ToolTipText=d.Coverage+"   ·   "+d.Players.Count+" player names, "+d.Bots.Count+" bots";
+    }
+    void RememberDetails(Replay row,MatchDetails d) {
+        MatchDetails local;
+        if(localDetails.TryGetValue(row.sessionName,out local)) d=local;
+        details[row.sessionName]=d;
+        if(d.Host.Length>0 && !hostFilter.Items.Contains(d.Host)) hostFilter.Items.Add(d.Host);
+        if(!String.IsNullOrWhiteSpace(search.Text) || hostFilter.SelectedIndex>0 || searchRule!=null) {
+            RenderRows();
+        } else {
+            var item=list.Items[row.sessionName];
+            if(item!=null) UpdateRow(item,d);
+        }
+        if(row.sessionName==selectedID) ShowMatch(row,d);
+        IndexLabel();
+    }
+    async void SelectMatch(bool deep=false) {
+        var row=list.SelectedItems.Count==1?(Replay)list.SelectedItems[0].Tag:null;
+        copy.Enabled=row!=null;
+        string id=row==null?null:row.sessionName;
+        if(!deep && selectedID==id && id!=null) return;
+        if(selection!=null) selection.Cancel();
+        selectedID=id;
+        var d=Find(id);
+        ShowMatch(row,d);
+        if(showingSaved) {
+            if(row!=null && d==null) coverage.Text="Waiting for the background index. Results appear automatically.";
+            return;
+        }
+        if(row==null || offlineTest || (!deep && d!=null && (!showingSaved || d.Coverage=="Full recording"))) return;
+        bool local=showingSaved;
+        string folderPath=archive;
+        var cts=selection=new CancellationTokenSource();
+        if(deep) {coverage.Text="Reading checkpoints… Select another match to cancel.";more.Enabled=false;}
+        try {
+            await Task.Delay(170,cts.Token);
+            var result=await Task.Run(()=>MatchReader.Read(row,folderPath,local,deep,cts.Token));
+            if(!IsDisposed && !cts.IsCancellationRequested) RememberDetails(row,result);
+        } catch(Exception) {
+            if(!IsDisposed && !cts.IsCancellationRequested) {
+                coverage.Text="Could not read this replay. It may have expired or the service may be busy.";
+                more.Enabled=true; more.Text="Retry";
+            }
+        } finally {if(selection==cts)selection=null;cts.Dispose();}
+    }
+    async void IndexList() {
+        if(indexing!=null) {indexing.Cancel();return;}
+        var cts=indexing=new CancellationTokenSource();
+        var local=showingSaved;
+        var path=archive;
+        var batch=rows.Where(r=>Find(r.sessionName)==null || (local && Find(r.sessionName).Coverage!="Full recording")).ToList();
+        indexButton.Text="Stop indexing";
+        int failed=0, scanned=0;
+        try {
+            foreach(var row in batch) {
+                if(cts.IsCancellationRequested || IsDisposed) break;
+                indexInfo.Text=String.Format("Indexing {0} of {1}    •    {2}    •    {3} unavailable",++scanned,batch.Count,row.friendlyName,failed);
+                try {
+                    var d=await Task.Run(()=>MatchReader.Read(row,path,local,false,cts.Token));
+                    if(!cts.IsCancellationRequested && !IsDisposed) RememberDetails(row,d);
+                } catch(Exception ex) {
+                    if(cts.IsCancellationRequested) break;
+                    failed++;
+                    if(ex is IOException || failed>=5) break;
+                }
+            }
+        } finally {
+            indexing=null;cts.Dispose();
+            if(!IsDisposed) {
+                indexButton.Text="Index list";RenderRows();
+                if(failed>0) status.Text=failed+" unavailable. Retry indexing later.";
+            }
+        }
+    }
+    object SortValue(Replay r) {
+        var d=Find(r.sessionName);
+        switch(order) {
+            case 0:return r.LocalTime;
+            case 1:return r.friendlyName;
+            case 2:return d==null?"":d.Host;
+            case 3:return d==null?"":d.Mode;
+            case 4:return d==null?-1:d.Players.Count;
+            default:return r.demoTimeInMs;
+        }
+    }
+    void RenderRows() {
+        if(drawing) return;
+        drawing=true;
+        string old=selectedID;
+        list.BeginUpdate();
+        try {
+            if(detailRows!=rows) {ResetIndex(); selectedID=null;}
+            string[] terms=search.Text.Split(new[]{' ','\t'},StringSplitOptions.RemoveEmptyEntries);
+            list.Items.Clear();
+            var items=order<0?rows.AsEnumerable():descending?rows.OrderByDescending(SortValue):rows.OrderBy(SortValue);
+            foreach(var r in items) {
+                if((filter.SelectedIndex==0 && r.bIsLive) || (filter.SelectedIndex==1 && !r.bIsLive)) continue;
+                var d=Find(r.sessionName);
+                if(searchRule!=null && searchRule.Evaluate(d)!=Verdict.Keep) continue;
+                if(hostFilter.SelectedIndex>0 && (d==null || d.Host!=hostFilter.Text)) continue;
+                if(showingSaved && playerFilter.SelectedIndex>0 &&
+                   (d==null || !d.Players.Contains(playerFilter.Text,StringComparer.OrdinalIgnoreCase))) continue;
+                if(terms.Any(term=>r.friendlyName.IndexOf(term,StringComparison.OrdinalIgnoreCase)<0 &&
+                   r.sessionName.IndexOf(term,StringComparison.OrdinalIgnoreCase)<0 && (d==null || !d.Contains(term)))) continue;
+                var duration=TimeSpan.FromMilliseconds(r.demoTimeInMs);
+                var item=new ListViewItem(new[]{r.LocalTime.ToString("MMM d  HH:mm:ss"),r.friendlyName,"—","—","—",
+                    r.bIsLive?"LIVE":((int)duration.TotalMinutes)+":"+duration.Seconds.ToString("00")}) {Tag=r,Name=r.sessionName};
+                UpdateRow(item,d);
+                if(list.Items.Count%2==1)item.BackColor=Color.FromArgb(237,243,251);
+                list.Items.Add(item);
+                if(r.sessionName==old)item.Selected=true;
+            }
+            count.Text=source+"  ·  "+list.Items.Count;
+            IndexLabel();
+        } finally {list.EndUpdate();drawing=false;}
+        if (old==null && list.IsHandleCreated && list.Items.Count>0 && list.SelectedItems.Count==0 &&
+            detailRows==rows && String.IsNullOrWhiteSpace(search.Text) && !offlineTest && Visible)
+            list.Items[0].Selected=true;
+        SelectMatch();
+    }
+}
