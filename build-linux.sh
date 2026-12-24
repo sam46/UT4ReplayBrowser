@@ -4,6 +4,7 @@ cd "$(dirname "$0")"
 [[ "$(uname -s)-$(uname -m)" == Linux-x86_64 ]] || { echo "Expected Linux x86-64" >&2; exit 1; }
 mkdir -p dist
 sources=(UT4Replays.cs ReplayArchive.cs BackupTab.cs MatchDetails.cs MatchPanel.cs LibraryIndex.cs Retention.cs RetentionTab.cs Platform.cs BackupFilters.cs BackupControls.cs)
+sources+=(BackupPreview.cs)
 flags=(-optimize+ -codepage:65001 -r:System.Windows.Forms -r:System.Drawing -r:System.Net.Http -r:System.Web.Extensions)
 mcs "${flags[@]}" -target:exe -out:dist/UT4ReplayBrowser.exe "${sources[@]}"
 if [[ "${1:-}" == --test ]]; then

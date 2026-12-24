@@ -6,6 +6,7 @@ try {
     if (!(Test-Path -LiteralPath $compiler)) { $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
     $options = @('/nologo','/codepage:65001','/optimize+','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Net.Http.dll','/r:System.Web.Extensions.dll')
     $sources = @('UT4Replays.cs','ReplayArchive.cs','BackupTab.cs','MatchDetails.cs','MatchPanel.cs','LibraryIndex.cs','Retention.cs','RetentionTab.cs','Platform.cs','BackupFilters.cs','BackupControls.cs')
+    $sources += 'BackupPreview.cs'
     & $compiler @options /target:winexe /out:UT4ReplayBrowser.exe @sources
     if ($LASTEXITCODE) { throw 'Application build failed' }
     if ($Test) {

@@ -131,6 +131,7 @@ public sealed partial class Browser : Form {
             try {
                 if (File.Exists(Cache)) {
                     rows = Replay.Parse(File.ReadAllText(Cache));
+                    PreviewFeed(rows,null,File.GetLastWriteTime(Cache));
                     source = "Cached recent matches";
                     status.Text = "Public list saved " + File.GetLastWriteTime(Cache).ToString("g");
                     RenderRows();
@@ -193,6 +194,7 @@ public sealed partial class Browser : Form {
                 return;
             }
             rows = next;
+            PreviewFeed(next,id,DateTime.Now);
             if (showingSaved) {
                 filter.Visible=indexButton.Visible=true; playerFilter.Visible=false;
                 hint.Text=PlayHint; copy.Text="Copy play command";

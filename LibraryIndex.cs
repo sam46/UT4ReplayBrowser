@@ -172,6 +172,10 @@ public sealed partial class Browser {
         }
         saved.Text=localRows.Count<1000?"Saved matches ("+localRows.Count+")":"Saved ("+localRows.Count+")";
         UpdateBackupAction();
+        if(tabs.SelectedTab==backupPage) {
+            if(batch.Removed.Count>0 || batch.Catalog!=null) LoadBackupPreview();
+            else DrawBackupPreview();
+        }
         if(batch.Added.Count+batch.Removed.Count>0 && tabs.SelectedTab==backupPage) RefreshSize();
         if(tabs.SelectedTab==retentionPage) RefreshPreview();
         tips.SetToolTip(saved,LibraryStatus());

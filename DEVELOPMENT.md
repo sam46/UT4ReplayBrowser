@@ -43,7 +43,7 @@ Windows also runs [Test-Replays.ps1](Test-Replays.ps1) to check replay commands 
 | --- | --- |
 | Windows Forms browser and platform paths | [UT4Replays.cs](UT4Replays.cs), [Platform.cs](Platform.cs) |
 | Replay parsing, match details and local indexing | [MatchDetails.cs](MatchDetails.cs), [MatchPanel.cs](MatchPanel.cs), [LibraryIndex.cs](LibraryIndex.cs) |
-| Backup UI, filters and downloads | [BackupTab.cs](BackupTab.cs), [BackupControls.cs](BackupControls.cs), [BackupFilters.cs](BackupFilters.cs), [ReplayArchive.cs](ReplayArchive.cs) |
+| Backup UI, preview, filters and downloads | [BackupTab.cs](BackupTab.cs), [BackupControls.cs](BackupControls.cs), [BackupPreview.cs](BackupPreview.cs), [BackupFilters.cs](BackupFilters.cs), [ReplayArchive.cs](ReplayArchive.cs) |
 | Retention rules and preview | [Retention.cs](Retention.cs), [RetentionTab.cs](RetentionTab.cs) |
 
 Both build scripts list source files explicitly. When adding a source file, update both lists and the repository's [.gitignore](.gitignore) allowlist. Keep local settings, caches and replay archives out of commits and releases.
@@ -55,8 +55,8 @@ The [GitHub Actions workflow](.github/workflows/build-release.yml) builds and te
 To publish a release, check out the tested commit and push a new tag in the form `vMAJOR.MINOR.PATCH`. Replace the example version with the next unused version.
 
 ```bash
-git tag v1.3.0
-git push origin v1.3.0
+git tag v1.4.0
+git push origin v1.4.0
 ```
 
 Only a version tag push triggers publication. Both build jobs must pass before the workflow publishes `UT4ReplayBrowser.exe`, `UT4ReplayBrowser-linux-x64.tar.gz` and `SHA256SUMS.txt`. An already published release stays unchanged.

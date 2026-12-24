@@ -41,6 +41,34 @@ public sealed class BackupFilters {
         return (Servers.Length>0 && d.Host.Length>0 && !Servers.Contains(d.Host,cmp)) ||
                (Modes.Length>0 && d.Mode.Length>0 && !Modes.Contains(d.Mode,cmp));
     }
+    public string MissingSelection() {
+        if(PickPlayers && Players.Length==0) return "players";
+        if(PickModes && Modes.Length==0) return "game modes";
+        if(PickServers && Servers.Length==0) return "servers";
+        return null;
+    }
+    public string Summary() {
+        string missing=MissingSelection();
+        if(missing!=null) return "Choose "+missing+" or uncheck that filter before starting a backup.";
+        var terms=new List<string>();
+        if(Players.Length>0) terms.Add((Players.Length==1?"Player":"Players")+" ("+String.Join(AllPlayers?" and ":" or ",Players)+")");
+        if(Modes.Length>0) terms.Add("Mode ("+String.Join(" or ",Modes)+")");
+        if(Servers.Length>0) terms.Add("Server ("+String.Join(" or ",Servers)+")");
+        string scope=Mine?"My finished games":"Finished public games";
+        return terms.Count==0?(Mine?"All my finished games":"All finished public games")+" that aren’t already saved":
+            scope+"   ·   "+String.Join("   AND   ",terms);
+    }
+    public bool NeedsCheck(MatchDetails d) {
+        if(!NeedsDetails || Matches(d)) return false;
+        return d==null || (!Mismatch(d) && d.Coverage!="Full recording" &&
+            d.Coverage!="All checkpoints" && d.Coverage!="Opening only");
+    }
+    public string Exclusion(MatchDetails d) {
+        var cmp=StringComparer.OrdinalIgnoreCase;
+        if(Servers.Length>0 && !Servers.Contains(d.Host,cmp)) return d.Host==""?"Server unknown":"Different server";
+        if(Modes.Length>0 && !Modes.Contains(d.Mode,cmp)) return d.Mode==""?"Mode unknown":"Different mode";
+        return AllPlayers && Players.Length>1?"Some selected players missing":"No selected player found";
+    }
     public static long Size(string path) {
         long bytes=0;
         var stack=new Stack<DirectoryInfo>();
@@ -106,7 +134,7 @@ public sealed partial class ReplayArchive {
         if(SelectionFinished!=null) SelectionFinished(result);
     }
     // Check small samples before creating a replay folder. Use the same rate limit as downloads.
-    async Task<bool> Eligible(Replay row) {
+    internal async Task<bool> Eligible(Replay row) {
         if(!Filters.NeedsDetails) return true;
         Report("Checking filters · "+row.friendlyName);
         var d=MatchReader.Cached(row);
@@ -115,8 +143,7 @@ public sealed partial class ReplayArchive {
             using(var response=await Get(Host+"replay/"+row.sessionName+"/file/stream.0"))
                 d.Inspect(await Binary(response));
         }
-        if(!Filters.Matches(d) && !Filters.Mismatch(d) && d.Coverage!="Full recording" &&
-           d.Coverage!="All checkpoints" && d.Coverage!="Opening only") {
+        if(Filters.NeedsCheck(d)) {
             Points list;
             using(var response=await Get(Host+"replay/"+row.sessionName+"/event?group=checkpoint"))
                 list=json.Deserialize<Points>(await response.Content.ReadAsStringAsync());

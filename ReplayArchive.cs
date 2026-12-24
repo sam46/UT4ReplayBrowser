@@ -32,6 +32,7 @@ public sealed partial class ReplayArchive {
     int saved, pending;
     public Action Started;
     public Action<Replay> Saved;
+    public Action<List<Replay>> Listed;
     public Retention Policy;
     public string Result {get;private set;}
     public static List<Replay> ReadMatches(string root) {
@@ -178,6 +179,7 @@ public sealed partial class ReplayArchive {
             using (var response = await Get(Listing+(PersonalID==null?"":"&user="+PersonalID))) {
                 var result = Replay.Parse(await response.Content.ReadAsStringAsync());
                 if (PersonalID==null && result.Count==0) throw new InvalidDataException("Empty public list");
+                if(Listed!=null) Listed(result);
                 if (PersonalID!=null) foreach(var row in result) if(!row.bIsLive) personal.Add(row.sessionName);
                 int added = Enqueue(result);
                 pending += added;

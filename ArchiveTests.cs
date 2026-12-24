@@ -166,12 +166,24 @@ sealed class ArchiveTests : HttpMessageHandler {
         try {new BackupFilters {PickModes=true}.Validate();throw new Exception("Empty enabled filter allowed all");}
         catch(InvalidDataException){}
         Check(f.Matches(d) && !f.Matches(null),"any player, mode, server");
+        Check(f.NeedsCheck(null) && !f.NeedsCheck(d) && f.Summary().Contains("Pilot Ω or Other") &&
+            f.Summary().Contains("AND") && f.Summary().Contains("Unreal Carnage or Phoenix"),"preview of combined filters");
+        Check(new BackupFilters {PickPlayers=true}.MissingSelection()=="players","incomplete filter preview");
+        Check(!new BackupFilters().NeedsCheck(null) && new BackupFilters{Mine=true}.Summary().Contains("my finished games"),"public and personal preview");
         f.AllPlayers=true;Check(!f.Matches(d),"require all selected players");
+        Check(f.Summary().Contains("Pilot Ω and Other") && !f.NeedsCheck(d),"require all preview");
+        var partial=new MatchDetails {Host=d.Host,Mode=d.Mode,Coverage="Opening + last checkpoint"};
+        Check(f.NeedsCheck(partial),"incomplete roster should not be called a mismatch");
+        partial.Coverage="All checkpoints";
+        Check(!f.NeedsCheck(partial) && !f.Matches(partial),"fully checked roster");
         f.AllPlayers=false;f.Servers=new[]{"Phoenix"};Check(!f.Matches(d),"must also match server");
+        Check(!f.NeedsCheck(d) && f.Exclusion(d)=="Different server","preview skip reason");
         f.Servers=new[]{"Unreal Carnage"};f.Modes=new[]{"Elimination"};Check(!f.Matches(d),"must also match mode");
         string dir=Path.Combine(root,"filter");
         var worker=Worker(dir,server,CancellationToken.None);worker.Filters=f;
+        int listed=0;worker.Listed=feed=>listed=feed.Count;
         await worker.Run(null,true);
+        Check(listed==2,"backup preview feed must include live rows");
         Check(ReplayArchive.ReadMatches(dir).Count==0 && server.files==3 && !Directory.Exists(Path.Combine(dir,"Pending",A)),"exclude without full download");
         f.Modes=new[]{"Deathmatch"};
         var next=Worker(dir,server,CancellationToken.None);next.Filters=f;

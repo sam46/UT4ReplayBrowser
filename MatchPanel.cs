@@ -187,6 +187,7 @@ public sealed partial class Browser {
         MatchDetails local;
         if(localDetails.TryGetValue(row.sessionName,out local)) d=local;
         details[row.sessionName]=d;
+        if(tabs.SelectedTab==backupPage) PreviewDetail(row,d);
         if(d.Host.Length>0 && !hostFilter.Items.Contains(d.Host)) hostFilter.Items.Add(d.Host);
         if(!String.IsNullOrWhiteSpace(search.Text) || hostFilter.SelectedIndex>0 || searchRule!=null) {
             RenderRows();

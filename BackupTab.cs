@@ -88,31 +88,27 @@ public sealed partial class Browser {
         };
         Func<string,float,Label> label=(text,size)=>new Label { Text=text, TextAlign=ContentAlignment.MiddleLeft,
             Font=new Font("Segoe UI",size,size>10 ? FontStyle.Bold : FontStyle.Regular),AutoEllipsis=true };
-        put(label("Replay backups",18),24,12,460,44,L);
-        put(hide,726,18,140,36,R);
-        var box=new Panel { BackColor=Color.FromArgb(227,236,247) };
-        put(box,24,63,842,78,W);
-        indicator.SetBounds(14,24,36,36);
-        badge.SetBounds(64,8,box.Width-76,32); badge.Anchor=W;
-        progress.SetBounds(64,41,box.Width-76,30); progress.Anchor=W;
-        box.Controls.AddRange(new Control[]{indicator,badge,progress});
-        put(label("Backup filters",12),26,149,178,32,L);
-        put(label("Every checked filter must match. Stop the backup to edit. Leave all unchecked to save all games.",10),202,149,664,32,W);
+        const AnchorStyles B=AnchorStyles.Bottom|AnchorStyles.Left,BR=AnchorStyles.Bottom|AnchorStyles.Right,BW=B|BR;
+        int width=backupPage.ClientSize.Width,height=backupPage.ClientSize.Height;
+        put(label("Replay backups",18),22,5,255,41,L);
+        put(indicator,283,9,34,34,L);
+        put(badge,325,5,width-503,41,W);
+        put(hide,width-165,8,143,35,R);
+        put(progress,24,47,width-48,27,W);
+        progress.ForeColor=Color.FromArgb(65,88,115);
         BuildBackupFilters(put);
-        put(new Label {BackColor=Color.FromArgb(207,216,229)},24,354,842,1,W);
-        put(label("Save the current list once or check every 5 minutes. Already saved matches are skipped.",10),26,363,391,60,W);
-        put(once,425,372,174,42,R);
-        put(backup,609,372,257,42,R);
+        BuildBackupPreview(put,width,height);
+        put(once,width-459,height-132,165,39,BR);
+        put(backup,width-284,height-132,262,39,BR);
         backup.ForeColor=Color.White; backup.BackColor=Color.FromArgb(24,77,153); backup.FlatStyle=FlatStyle.Flat;
-        put(new Label {BackColor=Color.FromArgb(207,216,229)},24,427,842,1,W);
-        put(label("Archive folder",12),26,431,165,32,L);
-        put(sizeLabel,196,431,665,32,W);
-        put(pathLabel,26,464,485,32,W);
-        put(choose,528,458,170,38,R);
-        put(folder,708,458,158,38,R);
-        put(label("Downloads pause with 10 GiB free. Use Retention to choose which finished matches to keep.",10),26,507,838,36,W);
-        put(label(Platform.Windows?"Minimize to the tray. Right-click the tray icon for controls or Exit. Reopen the app after a restart.":
-            "Minimize to keep backups running. Closing the window stops the app. Reopen it to resume.",10),26,547,838,42,W);
+        put(new Label {BackColor=Color.FromArgb(207,216,229)},22,height-83,width-44,1,BW);
+        put(label("Archive folder",11),23,height-77,145,30,B);
+        put(sizeLabel,170,height-77,width-200,30,BW);
+        put(pathLabel,23,height-44,width-401,34,BW);
+        put(choose,width-370,height-48,174,36,BR);
+        put(folder,width-185,height-48,163,36,BR);
+        tips.SetToolTip(hide,Platform.Windows?"Right-click the tray icon for controls or Exit.":"Minimize to keep backups running. Closing the window stops the app.");
+        tips.SetToolTip(backup,"Check every five minutes. Downloads pause when only 10 GiB are free.");
         if(Platform.Windows) {
             for (int i=0;i<symbols.Length;i++) symbols[i]=StatusIcon(i);
         } else {
@@ -120,7 +116,7 @@ public sealed partial class Browser {
             var icons=new[]{SystemIcons.Application,SystemIcons.Information,SystemIcons.Asterisk,SystemIcons.Warning};
             for(int i=0;i<symbols.Length;i++) symbols[i]=(Icon)icons[i].Clone();
         }
-        State(0,preferenceError?"Could not load saved filters. Automatic backups paused. Review filters before starting.":"Ready. Choose a backup mode below.");
+        State(0,preferenceError?"Could not load saved filters. Automatic backups paused. Review filters before starting.":"Both backup modes use the filters below. Every checked category must match.");
         var menu=new ContextMenuStrip();
         menu.Items.Add(trayStatus);
         menu.Items.Add("Show replay browser",null,delegate { RestoreWindow(); });
@@ -182,11 +178,13 @@ public sealed partial class Browser {
         bool running=cancellation!=null, stopping=running && cancellation.IsCancellationRequested;
         choose.Enabled=!running;
         LockFilters(running);
+        if(running) StopPreviewCheck();
         UpdateBackupAction();
         backup.Enabled=trayToggle.Enabled=!stopping && (!running || !single);
         once.Enabled=trayOnce.Enabled=!stopping && (!running || single);
         backup.Text=trayToggle.Text=running && !single ? "Disable automatic backups" : "Enable automatic backups";
         once.Text=trayOnce.Text=running && single ? "Stop one-time backup" : "Back up once";
+        DrawBackupPreview();
     }
     async void ToggleBackup(bool onceOnly,Replay selected=null) {
         if (cancellation!=null) {

@@ -47,6 +47,16 @@ Choose the archive folder on **Backup**. On Windows, the default is **E:\UT4Repl
 
 Every checked category must match. For example, select two players, Deathmatch and Unreal Carnage to save Deathmatch games hosted by Unreal Carnage that feature either player. Click a filter’s selection to choose from indexed names or use **Add exact**. Matching ignores case. The browser remembers your choices.
 
+### Preview a backup
+
+The blue summary on **Backup** shows how your selections combine. The table shows each match in the latest public or personal listing, with a reason for each decision. The timestamp below the table tells you when the app received that listing.
+
+- **Back up** means the match qualifies based on the available details. **Saved**, **Live** and **Skip** explain why a match will be left out.
+- **Needs check** means the app still needs a roster, mode or server detail. **Check details** reads replay samples and updates the preview without saving any recordings. You can stop this check at any time. A backup checks unresolved matches automatically.
+- **Refresh list** requests a fresh listing. With **Only my games** checked, this uses the account you approved. Neither preview button starts a backup.
+
+The counts cover the displayed listing. New games can appear before the backup starts, and automatic backups can also resume older queued matches. Retention applies separately after download.
+
 The browser checks cached details or samples the opening and checkpoints before a full download. This uses some bandwidth even for skipped matches. A short appearance between checkpoints, an unknown host or an unsupported mode can cause a match to be skipped. Use **Back up this match** when you know which one you want. Completed backups are never removed by changing these filters.
 
 **Archive folder** shows the total size of files including pending downloads. The app recalculates it in the background when you open Backup, after saves and every 30 seconds while the tab is visible. Linked folders are skipped. Downloads preserve 10 GiB of free space. Recordings can expire before download.
