@@ -8,7 +8,7 @@ Download the package for your platform from [Releases](https://github.com/sam46/
 
 **Windows** requires .NET Framework 4.8. Put **UT4ReplayBrowser.exe** in a writable folder and run it.
 
-**Linux x86-64** targets Ubuntu 24.04 with X11 or XWayland. Install the system dependencies, extract **UT4ReplayBrowser-linux-x64.tar.gz** and run the executable from a desktop terminal.
+**Linux x86-64** targets Ubuntu 24.04 with X11 or XWayland. The tarball includes a Mono-bundled ELF executable and the Mono copyright notice. It uses system graphics libraries and Mono's native support libraries and trust store. Install the dependencies, extract **UT4ReplayBrowser-linux-x64.tar.gz** and run the executable from a desktop terminal.
 
 ```bash
 sudo apt-get install libgdiplus ca-certificates-mono fonts-dejavu-core xdg-utils

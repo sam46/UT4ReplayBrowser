@@ -12,9 +12,12 @@ if [[ "${1:-}" == --test ]]; then
 fi
 binary=dist/UT4ReplayBrowser
 mkbundle --simple --deps --config /etc/mono/config --machine-config /etc/mono/4.5/machine.config \
-    -L /usr/lib/mono/4.5 -o "$binary" dist/UT4ReplayBrowser.exe I18N.dll I18N.West.dll Mono.Security.dll Mono.Btls.Interface.dll
+    -L /usr/lib/mono/4.5 -o "$binary" dist/UT4ReplayBrowser.exe \
+    /usr/lib/mono/4.5/{I18N,I18N.West,Mono.Security}.dll
 chmod +x "$binary"
-tar -czf dist/UT4ReplayBrowser-linux-x64.tar.gz -C dist UT4ReplayBrowser
+[[ "$(head -c 4 "$binary")" == $'\x7fELF' ]] || { echo 'Expected an ELF executable' >&2; exit 1; }
+cp -L /usr/share/doc/mono-runtime-common/copyright dist/Mono-LICENSE.txt
+tar -czf dist/UT4ReplayBrowser-linux-x64.tar.gz -C dist UT4ReplayBrowser Mono-LICENSE.txt
 if [[ "${1:-}" == --test ]]; then
     temp="$(mktemp -d)"
     trap 'rm -rf -- "$temp"' EXIT
