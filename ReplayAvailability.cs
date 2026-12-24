@@ -1,0 +1,140 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+// A rolling listing only tells us which replays were advertised at the time.
+internal sealed class CloudCheck {
+    internal readonly string Label;
+    internal readonly string Reason;
+    internal readonly DateTime Checked=DateTime.Now;
+    internal CloudCheck(string label,string reason) {Label=label;Reason=reason;}
+    internal static async Task<CloudCheck> Probe(HttpClient client,string id,CancellationToken token) {
+        if(!Replay.ValidID(id)) throw new ArgumentException("Invalid replay ID");
+        using(var response=await client.GetAsync(ReplayArchive.Host+"replay/"+id+"/file/replay.header",token).ConfigureAwait(false)) {
+            int status=(int)response.StatusCode;
+            if(status==404 || status==410)
+                return new CloudCheck("Not found","Replay header unavailable (HTTP "+status+"). Your local files are unchanged.");
+            if(response.StatusCode==HttpStatusCode.OK) {
+                var data=await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                if(data.Length>=24 && BitConverter.ToUInt32(data,0)==0x2CF5A13D)
+                    return new CloudCheck("Online","Replay header found. Full playback has not been tested.");
+            }
+            return new CloudCheck("Unknown","No valid replay header (HTTP "+status+"). Try again later.");
+        }
+    }
+}
+
+public sealed partial class Browser {
+    readonly Button disconnect=new Button {Text="Copy disconnect"};
+    readonly HashSet<string> savedIDs=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> listedIDs=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string,CloudCheck> cloudResults=new Dictionary<string,CloudCheck>(StringComparer.OrdinalIgnoreCase);
+    CancellationTokenSource cloudScan;
+    string checkingID;
+    void PublicListingChanged() {
+        listedIDs.Clear();
+        foreach(var row in publicFeed.Rows) listedIDs.Add(row.sessionName);
+        if(showingSaved) RefreshAvailability();
+    }
+    string Availability(string id) {
+        if(!showingSaved) {
+            if(libraryUnavailable) return "Unknown";
+            if(!libraryLoaded) return "Checking";
+            return savedIDs.Contains(id)?"Yes":"No";
+        }
+        if(checkingID==id) return "Checking";
+        CloudCheck result;
+        if(cloudResults.TryGetValue(id,out result)) return result.Label;
+        if(publicFeed==null) return "Unknown";
+        return listedIDs.Contains(id)?"Listed":"Not listed";
+    }
+    string AvailabilityHint(string id) {
+        if(!showingSaved) return "On disk in the selected archive · "+Availability(id);
+        if(checkingID==id) return "Checking the cloud replay header…";
+        CloudCheck result;
+        if(cloudResults.TryGetValue(id,out result))
+            return result.Checked.ToString("g")+" · "+result.Reason;
+        if(publicFeed==null) return "No public listing loaded. Use Check cloud to check this replay.";
+        return (listedIDs.Contains(id)?"In the public list":"Outside the recent list")+" as of "+publicFeed.Time.ToString("g")+
+            ". Use Check cloud to verify the replay header.";
+    }
+    void PaintAvailability(ListViewItem item) {
+        var state=Availability(item.Name);
+        var cell=item.SubItems[6];
+        cell.Text=state;
+        item.UseItemStyleForSubItems=false;
+        cell.ForeColor=state=="Yes" || state=="Online"?Color.FromArgb(10,115,67):
+            state=="Not found"?Color.FromArgb(164,64,16):state=="Listed"?Color.FromArgb(36,80,143):Color.FromArgb(83,99,117);
+        var d=Find(item.Name);
+        item.ToolTipText=AvailabilityHint(item.Name)+(d==null?"":"\r\n"+d.Coverage+"   ·   "+d.Players.Count+" player names, "+d.Bots.Count+" bots");
+    }
+    void AvailabilityActions() {
+        if(!showingSaved) {
+            disconnect.Text="Copy disconnect";disconnect.Enabled=true;
+            tips.SetToolTip(disconnect,"Copy the console command to leave a replay or match.");
+            return;
+        }
+        disconnect.Text=cloudScan==null?"Check cloud list":"Stop checking";
+        disconnect.Enabled=cloudScan!=null || list.Items.Count>0;
+        tips.SetToolTip(disconnect,"Check the replay header for each filtered row. Only headers are requested.");
+        more.Text="Check cloud";
+        more.Enabled=selectedID!=null && cloudScan==null;
+        if(cloudScan==null) hint.Text=selectedID==null?
+            "All matches here are saved locally. Not listed does not mean expired.":AvailabilityHint(selectedID);
+    }
+    void RefreshAvailability() {
+        if(order==6 && cloudScan==null) {RenderRows();return;}
+        list.BeginUpdate();
+        try {foreach(ListViewItem item in list.Items) PaintAvailability(item);}
+        finally {list.EndUpdate();}
+        AvailabilityActions();
+    }
+    async void CheckCloud(bool all) {
+        if(cloudScan!=null) {cloudScan.Cancel();return;}
+        if(!showingSaved || offlineTest)return;
+        var ids=(all?list.Items.Cast<ListViewItem>():list.SelectedItems.Cast<ListViewItem>()).Select(item=>item.Name).ToArray();
+        if(ids.Length==0) return;
+        var cts=cloudScan=new CancellationTokenSource();
+        int completed=0,missing=0;
+        AvailabilityActions();
+        string finished=null;
+        try {
+            foreach(string id in ids) {
+                cts.Token.ThrowIfCancellationRequested();
+                if(completed!=0) await Task.Delay(500,cts.Token);
+                checkingID=id;
+                var item=list.Items[id];
+                if(item!=null) PaintAvailability(item);
+                hint.Text="Checking cloud header "+(completed+1)+" of "+ids.Length+"…";
+                CloudCheck result;
+                try {result=await CloudCheck.Probe(Client,id,cts.Token);}
+                catch(Exception ex) {
+                    cts.Token.ThrowIfCancellationRequested();
+                    if(!(ex is HttpRequestException || ex is OperationCanceledException || ex is System.IO.IOException)) throw;
+                    result=new CloudCheck("Unknown","Could not reach the replay server. Try again later.");
+                }
+                cts.Token.ThrowIfCancellationRequested();
+                cloudResults[id]=result;completed++;
+                if(result.Label=="Not found") missing++;
+                checkingID=null;
+                item=list.Items[id];
+                if(item!=null) PaintAvailability(item);
+                if(result.Label=="Unknown") {finished=result.Reason;break;}
+            }
+        } catch(OperationCanceledException) {finished="Cloud check stopped.";}
+        finally {
+            checkingID=null;cloudScan=null;cts.Dispose();
+            if(!IsDisposed && !exiting && showingSaved) {
+                if(finished==null && all) finished=completed+" checked · "+missing+" not found online.";
+                RefreshAvailability();
+                status.Text=finished??archive;
+            }
+        }
+    }
+}

@@ -14,6 +14,8 @@ sealed class ArchiveTests : HttpMessageHandler {
     public bool later;
     public string failed;
     public bool busy;
+    public HttpStatusCode headerStatus=HttpStatusCode.OK;
+    public bool invalidHeader;
     Replay Row(string id, bool live) {
         return new Replay { app="UnrealTournament",changelist=3525360,sessionName=id,
             friendlyName="Map",timestamp="2026-12-20T00:00:00Z",demoTimeInMs=2000,bIsLive=live };
@@ -39,7 +41,8 @@ sealed class ArchiveTests : HttpMessageHandler {
             } else {
                 byte[] data;
                 if (path.EndsWith("/replay.header")) {
-                    data=new byte[24]; BitConverter.GetBytes(0x2CF5A13D).CopyTo(data,0);data[12]=2;
+                    r.StatusCode=headerStatus;
+                    data=new byte[24]; if(!invalidHeader) BitConverter.GetBytes(0x2CF5A13D).CopyTo(data,0);data[12]=2;
                 } else if (path.Contains("/file/stream.")) {
                     int n=Int32.Parse(path.Substring(path.Length-1));
                     r.Headers.Add("NumChunks","2");r.Headers.Add("Time","2000");
@@ -155,9 +158,26 @@ sealed class ArchiveTests : HttpMessageHandler {
             Transport=new HttpClient(new NetworkActivity.MeteredHandler(server,NetworkActivity.Shared,32*1024*1024),false),
             FreeSpace=()=>long.MaxValue};
     }
+    static async Task TestCloud() {
+        var server=new ArchiveTests();
+        using(var client=new HttpClient(server)) {
+            var token=CancellationToken.None;
+            Check((await CloudCheck.Probe(client,A,token)).Label=="Online","valid replay header");
+            server.invalidHeader=true;
+            Check((await CloudCheck.Probe(client,A,token)).Label=="Unknown","invalid response must not imply online");
+            foreach(int code in new[]{404,410,403,429,503}) {
+                server.headerStatus=(HttpStatusCode)code;
+                string expected=code==404 || code==410?"Not found":"Unknown";
+                Check((await CloudCheck.Probe(client,B,token)).Label==expected,"cloud status "+code);
+            }
+            Check(server.files==7 && server.polls==0,"one header per cloud check");
+        }
+        Console.WriteLine("Cloud header checks passed for available, missing, malformed, denied and busy responses.");
+    }
     static async Task Test(string root) {
         MatchReader.Cache=Path.Combine(root,"details");
         await TestNetwork();
+        await TestCloud();
         TestRoster();
         var server=new ArchiveTests();
         var worker=Worker(root,server,CancellationToken.None);

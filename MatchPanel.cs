@@ -33,7 +33,6 @@ public sealed partial class Browser {
         int w=browsePage.ClientSize.Width, h=browsePage.ClientSize.Height;
         int panelX=w-330, grid=panelX-34;
         var title=new Label {Text="Match replays",Font=new Font("Segoe UI",18,FontStyle.Bold),TextAlign=ContentAlignment.MiddleLeft};
-        var exit=new Button {Text="Copy disconnect"};
         filter.Items.AddRange(new object[]{"Finished","Live","All matches"});filter.SelectedIndex=0;
         hostFilter.Items.Add("All servers");hostFilter.SelectedIndex=0;
         hint.Text=PlayHint;
@@ -61,7 +60,7 @@ public sealed partial class Browser {
         Place(list,20,140,grid,h-248,t|b|l|r);
         Place(hint,20,h-103,grid,42,l|b|r);
         Place(status,20,h-56,grid-364,42,l|b|r);
-        Place(exit,panelX-368,h-55,158,38,b|r);
+        Place(disconnect,panelX-368,h-55,158,38,b|r);
         Place(copy,panelX-202,h-55,188,38,b|r);
         var panel=new Panel {BackColor=Color.White,BorderStyle=BorderStyle.FixedSingle};
         Place(panel,panelX,140,310,h-157,r|t|b);
@@ -88,24 +87,29 @@ public sealed partial class Browser {
         tips.SetToolTip(search,"Filter loaded matches by map, player, server, mode or replay ID.");
         tips.SetToolTip(people,"Double-click a name to search this list for that player.");
         tips.SetToolTip(indexButton,"Fetch opening data and the latest checkpoint for unindexed matches. Results stay on this PC.");
-        tips.SetToolTip(more,"Check intermediate snapshots for players who joined and left between the first and last samples.");
         list.HeaderStyle=ColumnHeaderStyle.Clickable;
         list.ShowItemToolTips=true;
-        list.Columns.Add("Local start",128);
+        list.Columns.Add("Start time",128);
         list.Columns.Add("Map",210);
         list.Columns.Add("Server",144);
         list.Columns.Add("Mode",135);
         list.Columns.Add("Players",72,HorizontalAlignment.Center);
         list.Columns.Add("Length",70,HorizontalAlignment.Right);
+        list.Columns.Add("On disk",91,HorizontalAlignment.Center).DisplayIndex=2;
         Action resize=delegate {
-            if(list.Columns.Count!=6) return;
+            if(list.Columns.Count!=7) return;
             int width=list.ClientSize.Width;
-            list.Columns[2].Width=width<740?119:144;
-            list.Columns[3].Width=width<740?100:135;
-            list.Columns[1].Width=Math.Max(105,width-128-list.Columns[2].Width-list.Columns[3].Width-72-70-23);
+            bool compact=width<770;
+            list.Columns[0].Width=compact?112:128;
+            list.Columns[2].Width=compact?102:132;
+            list.Columns[3].Width=compact?86:116;
+            list.Columns[4].Width=compact?61:72;
+            list.Columns[5].Width=compact?62:70;
+            list.Columns[6].Width=compact?84:95;
+            list.Columns[1].Width=Math.Max(94,width-22-list.Columns.Cast<ColumnHeader>().Where(c=>c.Index!=1).Sum(c=>c.Width));
         };
         resize();
-        Resize+=delegate {if(list.IsHandleCreated)resize();};
+        list.SizeChanged+=delegate {resize();};
         list.ColumnClick+=(s,e)=>{descending=order==e.Column?!descending:e.Column==0 || e.Column>=4;order=e.Column; RenderRows();};
         search.TextChanged+=delegate {RenderRows();};
         filter.SelectedIndexChanged+=delegate {RenderRows();};
@@ -113,12 +117,12 @@ public sealed partial class Browser {
         list.SelectedIndexChanged+=delegate {if(!drawing) SelectMatch();};
         list.ItemActivate+=delegate {CopySelection();};
         copy.Click+=delegate {CopySelection();};
-        exit.Click+=delegate {CopyText("disconnect");};
+        disconnect.Click+=delegate {if(showingSaved) CheckCloud(true);else CopyText("disconnect");};
         recent.Click+=async delegate {await RefreshList(null);};
         saved.Click+=delegate {ReadArchive();};
         mine.Click+=async delegate {await MyMatches();};
         indexButton.Click+=delegate {IndexList();};
-        more.Click+=delegate {SelectMatch(true);};
+        more.Click+=delegate {if(showingSaved) CheckCloud(false);else SelectMatch(true);};
         rosterCopy.Click+=delegate {
             var d=Find(selectedID);
             if(d==null || d.Players.Count==0) return;
@@ -130,7 +134,7 @@ public sealed partial class Browser {
             if(d!=null && people.SelectedIndex>=0 && people.SelectedIndex<d.Players.Count)
                 search.Text=d.Players[people.SelectedIndex];
         };
-        Disposed+=delegate { CancelReads(); tips.Dispose(); };
+        Disposed+=delegate { CancelReads(); if(cloudScan!=null)cloudScan.Cancel(); tips.Dispose(); };
         ShowMatch(null,null);
     }
     void CancelReads() {
@@ -154,7 +158,7 @@ public sealed partial class Browser {
     }
     void IndexLabel() {
         if(showingSaved)
-            indexInfo.Text=LibraryStatus()+"    •    Pick a player or combine search terms like a name, map and server.";
+            indexInfo.Text=LibraryStatus()+"    •    All saved locally. A replay outside the recent list may still be online.";
         else if(indexing==null)
             indexInfo.Text=details.Count+" of "+rows.Count+" indexed    •    Search by map, player, server or mode. Select a match for details or index the list.";
     }
@@ -169,6 +173,8 @@ public sealed partial class Browser {
         rosterCopy.Enabled=d!=null && d.Players.Count>0;
         more.Text="Scan checkpoints";
         more.Enabled=d!=null && !showingSaved && d.Coverage!="Full recording" && d.Coverage!="All checkpoints";
+        tips.SetToolTip(more,showingSaved?"Request only the selected match’s replay header from the server.":"Check intermediate snapshots for players who joined and left between samples.");
+        AvailabilityActions();
         if(d==null) {coverage.Text=row==null?"Select a match to see the server and roster.":"Reading replay data…";return;}
         foreach(string name in d.Players) people.Items.Add(name);
         foreach(string name in d.Bots) people.Items.Add("[Bot]  "+name);
@@ -181,7 +187,7 @@ public sealed partial class Browser {
         item.SubItems[2].Text=d.Host==""?"Unknown":d.Host;
         item.SubItems[3].Text=d.Mode==""?"Unknown":d.Mode;
         item.SubItems[4].Text=d.Players.Count.ToString();
-        item.ToolTipText=d.Coverage+"   ·   "+d.Players.Count+" player names, "+d.Bots.Count+" bots";
+        PaintAvailability(item);
     }
     void RememberDetails(Replay row,MatchDetails d) {
         MatchDetails local;
@@ -266,6 +272,7 @@ public sealed partial class Browser {
             case 2:return d==null?"":d.Host;
             case 3:return d==null?"":d.Mode;
             case 4:return d==null?-1:d.Players.Count;
+            case 6:return Availability(r.sessionName);
             default:return r.demoTimeInMs;
         }
     }
@@ -276,6 +283,7 @@ public sealed partial class Browser {
         list.BeginUpdate();
         try {
             if(detailRows!=rows) {ResetIndex(); selectedID=null;}
+            list.Columns[6].Text=showingSaved?"Cloud":"On disk";
             string[] terms=search.Text.Split(new[]{' ','\t'},StringSplitOptions.RemoveEmptyEntries);
             list.Items.Clear();
             var items=order<0?rows.AsEnumerable():descending?rows.OrderByDescending(SortValue):rows.OrderBy(SortValue);
@@ -290,9 +298,9 @@ public sealed partial class Browser {
                    r.sessionName.IndexOf(term,StringComparison.OrdinalIgnoreCase)<0 && (d==null || !d.Contains(term)))) continue;
                 var duration=TimeSpan.FromMilliseconds(r.demoTimeInMs);
                 var item=new ListViewItem(new[]{r.LocalTime.ToString("MMM d  HH:mm:ss"),r.friendlyName,"—","—","—",
-                    r.bIsLive?"LIVE":((int)duration.TotalMinutes)+":"+duration.Seconds.ToString("00")}) {Tag=r,Name=r.sessionName};
-                UpdateRow(item,d);
-                if(list.Items.Count%2==1)item.BackColor=Color.FromArgb(237,243,251);
+                    r.bIsLive?"LIVE":((int)duration.TotalMinutes)+":"+duration.Seconds.ToString("00"),""}) {Tag=r,Name=r.sessionName};
+                if(d==null) PaintAvailability(item);else UpdateRow(item,d);
+                if(list.Items.Count%2==1) foreach(ListViewItem.ListViewSubItem cell in item.SubItems) cell.BackColor=Color.FromArgb(237,243,251);
                 list.Items.Add(item);
                 if(r.sessionName==old)item.Selected=true;
             }
@@ -303,5 +311,6 @@ public sealed partial class Browser {
             detailRows==rows && String.IsNullOrWhiteSpace(search.Text) && !offlineTest && Visible)
             list.Items[0].Selected=true;
         SelectMatch();
+        AvailabilityActions();
     }
 }

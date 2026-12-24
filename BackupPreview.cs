@@ -65,7 +65,7 @@ public sealed partial class Browser {
     }
     void PreviewFeed(List<Replay> feed,string id,DateTime when) {
         var snapshot=new ListingSnapshot {Rows=feed,Time=when,Account=id==null?null:BackupFilters.AccountKey(id)};
-        if(id==null) publicFeed=snapshot;else personalFeed=snapshot;
+        if(id==null) {publicFeed=snapshot;PublicListingChanged();}else personalFeed=snapshot;
         if(PreviewSource()==snapshot && tabs.SelectedTab==backupPage) LoadBackupPreview();
     }
     void PreviewDetail(Replay row,MatchDetails d) {

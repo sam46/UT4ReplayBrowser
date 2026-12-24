@@ -143,9 +143,10 @@ public sealed partial class Browser {
         if(library!=null) library.Dispose();
         LoadRetention();
         libraryLoaded=libraryUnavailable=false;unreadable=0;
-        localRows=new List<Replay>();localDetails.Clear();
+        localRows=new List<Replay>();localDetails.Clear();savedIDs.Clear();
+        if(cloudScan!=null)cloudScan.Cancel();
         saved.Text="Saved matches";
-        if(showingSaved) ReadArchive();
+        if(showingSaved) ReadArchive();else RefreshAvailability();
         LibraryIndex job=null;
         IProgress<LibraryIndex.Update> dispatcher=new Progress<LibraryIndex.Update>(batch=>{
             if(!exiting && !IsDisposed && !Disposing && library==job) ApplyLibrary(batch);
@@ -154,24 +155,29 @@ public sealed partial class Browser {
         library=job;
     }
     void ApplyLibrary(LibraryIndex.Update batch) {
+        bool availabilityChanged=!libraryLoaded || libraryUnavailable!=batch.Unavailable || batch.Catalog!=null ||
+            batch.Added.Count>0 || batch.Removed.Count>0;
         libraryLoaded=true; libraryUnavailable=batch.Unavailable; unreadable=batch.Failed;
         if(batch.Catalog!=null) {
             localRows=batch.Catalog;
-            var ids=new HashSet<string>(localRows.Select(r=>r.sessionName));
-            foreach(string id in localDetails.Keys.Where(id=>!ids.Contains(id)).ToArray()) localDetails.Remove(id);
+            savedIDs.Clear();savedIDs.UnionWith(localRows.Select(r=>r.sessionName));
+            foreach(string id in localDetails.Keys.Where(id=>!savedIDs.Contains(id)).ToArray()) localDetails.Remove(id);
         }
         foreach(var row in batch.Added) {
+            savedIDs.Add(row.sessionName);
             int i=localRows.FindIndex(r=>r.LocalTime<row.LocalTime);
             localRows.Insert(i<0?localRows.Count:i,row);
         }
         foreach(var item in batch.Indexed) localDetails[item.Key]=item.Value;
         foreach(var change in batch.Notes) retentionNotes[change.Key]=change.Value;
         foreach(string id in batch.Removed) {
+            savedIDs.Remove(id);
             localRows.RemoveAll(r=>r.sessionName==id);localDetails.Remove(id);retentionNotes.Remove(id);
             if(showingSaved) detailRows=null;
         }
         saved.Text=localRows.Count<1000?"Saved matches ("+localRows.Count+")":"Saved ("+localRows.Count+")";
         UpdateBackupAction();
+        if(!showingSaved && availabilityChanged) RefreshAvailability();
         if(tabs.SelectedTab==backupPage) {
             if(batch.Removed.Count>0 || batch.Catalog!=null) LoadBackupPreview();
             else DrawBackupPreview();

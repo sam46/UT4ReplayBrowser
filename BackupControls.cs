@@ -176,7 +176,7 @@ public sealed partial class Browser {
     Replay CurrentReplay() {return list.SelectedItems.Count==1?(Replay)list.SelectedItems[0].Tag:null;}
     void UpdateBackupAction() {
         var row=CurrentReplay();
-        bool savedHere=showingSaved || (row!=null && localRows.Any(r=>r.sessionName==row.sessionName));
+        bool savedHere=showingSaved || (row!=null && savedIDs.Contains(row.sessionName));
         saveMatch.Text=row==null?"Back up this match":savedHere?"Already backed up":row.bIsLive?"Waiting for match to finish":
             manualID==row.sessionName?"Saving this match…":"Back up this match";
         saveMatch.Enabled=row!=null && !savedHere && !row.bIsLive && manualID==null &&

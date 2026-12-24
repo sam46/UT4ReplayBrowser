@@ -13,7 +13,7 @@ using System.Web.Script.Serialization;
 
 // Read-only replay endpoints. Personal listings require an explicit account selection.
 public sealed partial class ReplayArchive {
-    const string Host = "https://replayserver.azurewebsites.net/";
+    internal const string Host = "https://replayserver.azurewebsites.net/";
     public const string Listing = Host + "replay?app=UnrealTournament&cl=3525360";
     public const long Reserve = 10L * 1024 * 1024 * 1024;
     static readonly HttpClient Http=NetworkActivity.Client(45,32);

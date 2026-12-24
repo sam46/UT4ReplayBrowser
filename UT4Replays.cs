@@ -193,12 +193,13 @@ public sealed partial class Browser : Form {
                 return;
             }
             rows = next;
-            PreviewFeed(next,id,DateTime.Now);
             if (showingSaved) {
+                if(cloudScan!=null) cloudScan.Cancel();
                 filter.Visible=indexButton.Visible=true; playerFilter.Visible=false;
                 hint.Text=PlayHint; copy.Text="Copy play command";
             }
             showingSaved=false;
+            PreviewFeed(next,id,DateTime.Now);
             source = id == null ? "Recent matches" : "My replays";
             RenderRows();
             status.Text = String.Format("{0} matches received in {1:0.00} s   ·   {2:t} local time", rows.Count,timer.Elapsed.TotalSeconds,DateTime.Now);
