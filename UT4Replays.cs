@@ -57,9 +57,7 @@ public sealed class Replay {
 public sealed partial class Browser : Form {
     const string Endpoint = ReplayArchive.Listing;
     static readonly string Cache = Path.Combine(Platform.Data, "replay-list.cache.json");
-    static readonly HttpClient Client = new HttpClient(new HttpClientHandler {
-        AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
-    }) { Timeout = TimeSpan.FromSeconds(25), MaxResponseContentBufferSize = 2 * 1024 * 1024 };
+    static readonly HttpClient Client = NetworkActivity.Client(25,2);
     readonly TextBox search = new TextBox();
     readonly ComboBox filter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
     readonly ListView list = new ListView { View = View.Details, FullRowSelect = true, MultiSelect = false,
@@ -124,6 +122,7 @@ public sealed partial class Browser : Form {
         BuildBrowser();
         retentionPage.Bounds=tabs.DisplayRectangle;
         BuildRetention();
+        SetupNetwork();
         Disposed+=delegate { if(library!=null) library.Dispose(); };
         Shown += async delegate {
             StartLibrary();

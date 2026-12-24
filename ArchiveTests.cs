@@ -100,11 +100,64 @@ sealed class ArchiveTests : HttpMessageHandler {
             Console.WriteLine("Roster tests passed at eight bit offsets, including Unicode, bots, spectators, duplicates and host disambiguation.");
         }
     }
+    sealed class PausedBody : MemoryStream {
+        public readonly TaskCompletionSource<bool> Reading=new TaskCompletionSource<bool>();
+        public readonly TaskCompletionSource<bool> Resume=new TaskCompletionSource<bool>();
+        public PausedBody():base(new byte[65536]) {}
+        public override async Task<int> ReadAsync(byte[] data,int offset,int length,CancellationToken token) {
+            if(Position==32768) {
+                Reading.TrySetResult(true);
+                await Resume.Task;
+                token.ThrowIfCancellationRequested();
+            }
+            return Read(data,offset,length);
+        }
+    }
+    sealed class TestDownload : HttpMessageHandler {
+        public readonly PausedBody Stream=new PausedBody();
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token) {
+            var response=new HttpResponseMessage(HttpStatusCode.OK);
+            response.Content=new StreamContent(Stream);
+            response.Content.Headers.ContentType=new MediaTypeHeaderValue("application/octet-stream");
+            return Task.FromResult(response);
+        }
+    }
+    static async Task TestNetwork() {
+        var meter=new NetworkActivity();
+        long rate;
+        Check(!meter.Read(out rate) && rate==0,"meter must start idle");
+        var first=new TestDownload();var second=new TestDownload();
+        using(var client=new HttpClient(new NetworkActivity.MeteredHandler(first,meter,65536)))
+        using(var other=new HttpClient(new NetworkActivity.MeteredHandler(second,meter,65536)))
+        using(var cancel=new CancellationTokenSource()) {
+            var download=client.GetAsync(ReplayArchive.Listing);
+            var interrupted=other.GetAsync(ReplayArchive.Listing,cancel.Token);
+            var started=Task.WhenAll(first.Stream.Reading.Task,second.Stream.Reading.Task);
+            Check(await Task.WhenAny(started,Task.Delay(3000))==started,"meter did not read in chunks");
+            Check(meter.Read(out rate) && rate==65536,"overlapping transfers must report progress before completion");
+            first.Stream.Resume.SetResult(true);
+            using(var response=await download) {
+                Check(response.Content.Headers.ContentType.MediaType=="application/octet-stream" &&
+                    (await response.Content.ReadAsByteArrayAsync()).Length==65536,"HTTP body and headers");
+            }
+            Check(meter.Read(out rate) && rate==98304,"response counted more than once");
+            await Task.Delay(1100);
+            Check(meter.Read(out rate) && rate==0,"stalled request must remain active");
+            cancel.Cancel();second.Stream.Resume.SetResult(true);
+            try {await interrupted;throw new Exception("Request did not cancel");} catch(OperationCanceledException){}
+            await Task.Delay(450);
+            Check(!meter.Read(out rate) && rate==0,"activity stuck after cancellation");
+        }
+        Console.WriteLine("Network indicator tests passed for streaming, concurrency, cancellation and idle state.");
+    }
     static ReplayArchive Worker(string dir,ArchiveTests server,CancellationToken token) {
-        return new ReplayArchive(dir,null,token) {Transport=new HttpClient(server,false),FreeSpace=()=>long.MaxValue};
+        return new ReplayArchive(dir,null,token) {
+            Transport=new HttpClient(new NetworkActivity.MeteredHandler(server,NetworkActivity.Shared,32*1024*1024),false),
+            FreeSpace=()=>long.MaxValue};
     }
     static async Task Test(string root) {
         MatchReader.Cache=Path.Combine(root,"details");
+        await TestNetwork();
         TestRoster();
         var server=new ArchiveTests();
         var worker=Worker(root,server,CancellationToken.None);

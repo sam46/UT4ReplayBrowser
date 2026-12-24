@@ -16,9 +16,7 @@ public sealed partial class ReplayArchive {
     const string Host = "https://replayserver.azurewebsites.net/";
     public const string Listing = Host + "replay?app=UnrealTournament&cl=3525360";
     public const long Reserve = 10L * 1024 * 1024 * 1024;
-    static readonly HttpClient Http = new HttpClient(new HttpClientHandler {
-        UseCookies = false, AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
-    }) { Timeout = TimeSpan.FromSeconds(45), MaxResponseContentBufferSize = 32 * 1024 * 1024 };
+    static readonly HttpClient Http=NetworkActivity.Client(45,32);
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
     readonly string root, queue, matches;
     readonly Action<string> update;

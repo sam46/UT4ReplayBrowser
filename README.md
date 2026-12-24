@@ -22,6 +22,8 @@ The browser opens the recent public list. It caches that list and refreshes it o
 
 For playback, double-click a public match to copy its play command. At the UT4 main menu, press **~**, paste the command and press **Enter**. UT4 handles streaming and playback. If the last frame hangs and the console responds, use **Copy disconnect** to leave the match. This command also disconnects you from a live game.
 
+The **Network** light in the tab bar turns green during requests and shows the app’s combined download rate over the last second. Gray means idle. Searching saved files and indexing local recordings use no bandwidth.
+
 ## Search
 
 - **Saved matches** lists completed downloads. The browser indexes the local recording and its checkpoints on startup and after each download. It checks for other changes every five minutes while open, including in the tray. Automatic downloads can stay off. Cached details speed up later launches.
