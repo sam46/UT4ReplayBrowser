@@ -1,10 +1,22 @@
 # UT4 Replay Browser
 
-A Windows desktop app for finding Unreal Tournament 4 matches, checking recorded rosters and archiving public replays. It targets UT4 build 3525360. You can search downloaded matches with the game closed.
+A Windows and Linux desktop app for finding Unreal Tournament 4 matches, checking recorded rosters and archiving public replays. It targets UT4 build 3525360. You can search downloaded matches with the game closed.
 
 ## Run
 
-Download **UT4ReplayBrowser.exe** from [Releases](https://github.com/sam46/UT4ReplayBrowser/releases). Put it in a writable folder on a Windows PC with .NET Framework 4.8. The executable is unsigned. No installer is required.
+Download the package for your platform from [Releases](https://github.com/sam46/UT4ReplayBrowser/releases). Both builds are unsigned. Use the SHA-256 checksums in the release to verify your download.
+
+**Windows** requires .NET Framework 4.8. Put **UT4ReplayBrowser.exe** in a writable folder and run it.
+
+**Linux x86-64** targets Ubuntu 24.04 with X11 or XWayland. Install the system dependencies, extract **UT4ReplayBrowser-linux-x64.tar.gz** and run the executable from a desktop terminal.
+
+```bash
+sudo apt-get install libgdiplus ca-certificates-mono fonts-dejavu-core xdg-utils
+tar -xzf UT4ReplayBrowser-linux-x64.tar.gz
+./UT4ReplayBrowser
+```
+
+On Linux the window minimizes normally. Leave it open for background work. Closing the window exits the app. The Linux app stores preferences and indexes under `~/.local/share/UT4ReplayBrowser` and defaults to `~/.local/share/UT4ReplayArchive` for downloads. The XDG data directory can override these locations.
 
 The browser opens the recent public list. It caches that list and refreshes it on startup after five minutes. The community replay service controls availability and how far back the list reaches. **My replays** asks for permission before sending your UT4 account ID to the service. Personal listings stay in memory.
 
@@ -20,11 +32,11 @@ For playback, double-click a public match to copy its play command. At the UT4 m
 
 ## Backup and retention
 
-Choose the archive folder on **Backup**. The default is **E:\UT4ReplayArchive** when that drive exists. Otherwise the app uses the UT4ReplayArchive folder under local application data.
+Choose the archive folder on **Backup**. On Windows, the default is **E:\UT4ReplayArchive** when that drive exists. Otherwise the app uses the UT4ReplayArchive folder under local application data.
 
 **Back up once** downloads finished matches in the current public listing. **Enable automatic backups** polls every five minutes, resumes interrupted downloads and retries failures. The app preserves 10 GiB of free space. Search filters do not limit downloads. A match that expires before download can be missed.
 
-Minimize to the Windows tray. Gray means automatic downloads are off, blue indicates a one-time run, green means enabled, and amber indicates a retry or wait. Right-click for controls or **Exit**. The app remembers automatic backup mode for the next launch. It installs no startup task or system service.
+On Windows, minimize to the tray. Gray means automatic downloads are off, blue indicates a one-time run, green means enabled, and amber indicates a retry or wait. Right-click for controls or **Exit**. Both platforms remember automatic backup mode for the next launch. The app installs no startup task or system service.
 
 ### Keep only selected matches
 
@@ -38,9 +50,27 @@ Minimize to the Windows tray. Gray means automatic downloads are off, blue indic
 
 The archive contains completed recordings in **Matches**, partial downloads in **Pending**, and a backup log. Double-click a saved row to open its folder. Playback of the saved format in UT4 has not been verified.
 
-The app stores cached public listings, backup preferences, replay details (including display names) and archive-specific retention rules beside the executable. Keep these private. Only source code, tests and documentation belong in this repository.
+The app stores cached public listings, backup preferences, replay details (including display names) and archive-specific retention rules beside the executable on Windows or in the per-user data directory on Linux. Keep these private. The build uses only tracked application files.
+
+## Continuous integration and releases
+
+The [build workflow](.github/workflows/build-release.yml) tests Windows and Linux on pull requests, branch pushes, manual runs and version tags. Each run keeps its build artifacts for seven days. Only pushes of tags such as `v1.1.0` publish a GitHub release. Both jobs must pass. The release job publishes the tested Windows executable, Linux tarball and `SHA256SUMS.txt`. An already published version stays unchanged.
+
+To release a tested commit, choose a new version, create its tag and push that tag to GitHub.
+
+```bash
+git tag v1.2.0
+git push origin v1.2.0
+```
 
 ## Build and test
+
+On Ubuntu 24.04 x86-64 the build uses Mono and checks the extracted executable under a virtual display.
+
+```bash
+sudo apt-get install mono-devel libgdiplus ca-certificates-mono xvfb xauth fonts-dejavu-core
+bash build-linux.sh --test
+```
 
 Run Windows PowerShell in the source folder with the .NET Framework compiler installed. Close any browser running from this folder first.
 

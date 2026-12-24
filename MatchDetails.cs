@@ -138,7 +138,7 @@ public sealed class MatchDetails {
 
 public static class MatchReader {
     const string Host="https://replayserver.azurewebsites.net/";
-    internal static string Cache=Path.Combine(Path.GetDirectoryName(typeof(MatchReader).Assembly.Location),".replay-details");
+    internal static string Cache=Path.Combine(Platform.Data,".replay-details");
     static readonly HttpClient Client=new HttpClient(new HttpClientHandler { UseCookies=false, AllowAutoRedirect=false,
         AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate }) {
         Timeout=TimeSpan.FromSeconds(20), MaxResponseContentBufferSize=32*1024*1024 };

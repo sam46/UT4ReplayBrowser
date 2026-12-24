@@ -13,3 +13,7 @@
 !/Retention.cs
 !/RetentionTab.cs
 !/UT4Replays.cs
+!/.github/
+!/.gitattributes
+!/build-linux.sh
+!/Platform.cs

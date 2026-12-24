@@ -56,7 +56,7 @@ public sealed class Replay {
 
 public sealed partial class Browser : Form {
     const string Endpoint = ReplayArchive.Listing;
-    static readonly string Cache = Path.Combine(Path.GetDirectoryName(typeof(Browser).Assembly.Location), "replay-list.cache.json");
+    static readonly string Cache = Path.Combine(Platform.Data, "replay-list.cache.json");
     static readonly HttpClient Client = new HttpClient(new HttpClientHandler {
         AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
     }) { Timeout = TimeSpan.FromSeconds(25), MaxResponseContentBufferSize = 2 * 1024 * 1024 };
@@ -77,11 +77,30 @@ public sealed partial class Browser : Form {
     string source = "Recent matches";
 
     [STAThread]
-    public static void Main() {
+    public static void Main(string[] args) {
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        using (var browser = new Browser()) Application.Run(browser);
+        Directory.CreateDirectory(Platform.Data);
+        using (var browser = new Browser()) {
+            if(args.Length==1 && args[0]=="--smoke-test") {
+                browser.offlineTest=true;browser.resume=false;
+                browser.archive=Path.Combine(Platform.Data,"empty-smoke-archive");
+                browser.Show();
+                for(int i=0;i<3;i++) {
+                    browser.tabs.SelectedIndex=i;
+                    Application.DoEvents();
+                    if(!browser.tabs.SelectedTab.Visible) throw new InvalidOperationException("Tab did not open");
+                }
+                browser.ReadArchive();
+                if(Replay.Parse("{\"replays\":[]}").Count!=0 || System.Text.Encoding.GetEncoding(1252).GetString(new byte[]{65})!="A")
+                    throw new InvalidOperationException("Replay reader unavailable");
+                if(Platform.Available(Platform.Data)<0) throw new IOException("No free space information");
+                Console.WriteLine("Offline desktop smoke test passed.");
+                return;
+            }
+            Application.Run(browser);
+        }
     }
     public Browser() {
         Text = "UT4  /  Replay browser";
@@ -147,8 +166,9 @@ public sealed partial class Browser : Form {
     async Task MyMatches() {
         string id;
         try {
-            var cloud = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                @"UnrealTournament\Saved\Cloud");
+            var cloud = Platform.Windows
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"UnrealTournament","Saved","Cloud")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Epic","UnrealTournament","Saved","Cloud");
             var ids = Directory.GetDirectories(cloud).Select(p => Path.GetFileName(p)).Where(Replay.ValidID).ToArray();
             if (ids.Length != 1) { status.Text = "No single UT4 account found. Use the public list instead."; return; }
             id = ids[0];

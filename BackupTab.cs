@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -26,8 +25,8 @@ public sealed partial class Browser {
     readonly ToolStripMenuItem trayOnce = new ToolStripMenuItem("Back up once");
     readonly ToolStripMenuItem trayStatus = new ToolStripMenuItem { Enabled=false };
     readonly string settings = Path.ChangeExtension(Cache,"archive-settings");
-    string archive = Directory.Exists(@"E:\") ? @"E:\UT4ReplayArchive" :
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"UT4ReplayArchive");
+    string archive = Platform.Windows && Directory.Exists(@"E:\") ? @"E:\UT4ReplayArchive" :
+        Path.Combine(Platform.LocalData,"UT4ReplayArchive");
     CancellationTokenSource cancellation;
     bool exiting, resume, single;
     readonly Icon[] symbols = new Icon[4];
@@ -58,7 +57,7 @@ public sealed partial class Browser {
     void State(int mode,string message) {
         if (symbol!=mode) {
             symbol=mode;
-            tray.Icon=symbols[mode];
+            if(Platform.Windows) tray.Icon=symbols[mode];
             var old=indicator.Image;
             indicator.Image=symbols[mode].ToBitmap();
             if (old!=null) old.Dispose();
@@ -73,7 +72,7 @@ public sealed partial class Browser {
     void SetupBackups() {
         try {
             var lines=File.ReadAllLines(settings);
-            if (lines.Length==2 && Regex.IsMatch(lines[1],@"^[A-Za-z]:\\") && Path.GetFullPath(lines[1])==lines[1]) {
+            if (lines.Length==2 && Platform.LocalFolder(lines[1])) {
                 archive=lines[1]; resume=lines[0]=="enabled";
             }
         } catch (Exception) {resume=false;}
@@ -107,8 +106,15 @@ public sealed partial class Browser {
         put(choose,528,458,170,38,R);
         put(folder,708,458,158,38,R);
         put(label("Downloads pause with 10 GiB free. Use Retention to choose which finished matches to keep.",10),26,507,838,36,W);
-        put(label("Minimize to the tray. Right-click the tray icon for controls or Exit. Reopen the app after a restart.",10),26,547,838,42,W);
-        for (int i=0;i<symbols.Length;i++) symbols[i]=StatusIcon(i);
+        put(label(Platform.Windows?"Minimize to the tray. Right-click the tray icon for controls or Exit. Reopen the app after a restart.":
+            "Minimize to keep backups running. Closing the window stops the app. Reopen it to resume.",10),26,547,838,42,W);
+        if(Platform.Windows) {
+            for (int i=0;i<symbols.Length;i++) symbols[i]=StatusIcon(i);
+        } else {
+            hide.Text="Minimize";
+            var icons=new[]{SystemIcons.Application,SystemIcons.Information,SystemIcons.Asterisk,SystemIcons.Warning};
+            for(int i=0;i<symbols.Length;i++) symbols[i]=(Icon)icons[i].Clone();
+        }
         State(0,"Ready. Choose a backup mode below.");
         var menu=new ContextMenuStrip();
         menu.Items.Add(trayStatus);
@@ -122,18 +128,18 @@ public sealed partial class Browser {
         menu.Items.Add("Exit",null,delegate {exiting=true;Close();});
         tray.ContextMenuStrip=menu;
         tray.DoubleClick+=delegate {RestoreWindow();};
-        Shown+=delegate {tray.Visible=true;};
+        Shown+=delegate {if(Platform.Windows) tray.Visible=true;};
         trayToggle.Click+=delegate {ToggleBackup(false);};
         trayOnce.Click+=delegate {ToggleBackup(true);};
         backup.Click+=delegate {ToggleBackup(false);};
         once.Click+=delegate {ToggleBackup(true);};
-        hide.Click+=delegate {Hide();};
+        hide.Click+=delegate {if(Platform.Windows) Hide();else WindowState=FormWindowState.Minimized;};
         folder.Click+=delegate {OpenArchive();};
         choose.Click+=delegate {
             using (var picker=new FolderBrowserDialog {Description="Choose a drive or folder. Backups go in a UT4ReplayArchive subfolder."}) {
                 if (picker.ShowDialog(this)!=DialogResult.OK) return;
                 string path=picker.SelectedPath;
-                if (!Regex.IsMatch(path,@"^[A-Za-z]:\\")) {progress.Text="Select a local drive.";return;}
+                if (!Platform.LocalFolder(path)) {progress.Text="Select a local folder.";return;}
                 if (!String.Equals(Path.GetFileName(path),"UT4ReplayArchive",StringComparison.OrdinalIgnoreCase))
                     path=Path.Combine(path,"UT4ReplayArchive");
                 archive=pathLabel.Text=path;
@@ -144,7 +150,7 @@ public sealed partial class Browser {
         };
         Resize+=delegate {if (WindowState==FormWindowState.Minimized && tray.Visible) Hide();};
         FormClosing+=delegate(object sender,FormClosingEventArgs e) {
-            if (!exiting && e.CloseReason==CloseReason.UserClosing && cancellation!=null) {
+            if (Platform.Windows && !exiting && e.CloseReason==CloseReason.UserClosing && cancellation!=null) {
                 e.Cancel=true; Hide(); return;
             }
             exiting=true;

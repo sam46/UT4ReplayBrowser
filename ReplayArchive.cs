@@ -80,7 +80,7 @@ public sealed class ReplayArchive {
     }
     public ReplayArchive(string folder, Action<string> report, CancellationToken token) {
         root = Path.GetFullPath(folder);
-        FreeSpace=()=>new DriveInfo(Path.GetPathRoot(root)).AvailableFreeSpace;
+        FreeSpace=()=>Platform.Available(root);
         queue = Path.Combine(root,"Pending");
         matches = Path.Combine(root,"Matches");
         update = report ?? delegate {};

@@ -51,11 +51,11 @@ public sealed class Retention {
     public bool LoadError {get;private set;}
     internal Func<DateTime> UtcNow=()=>DateTime.UtcNow;
     public Retention(string archive,string storage=null) {
-        root=Path.GetFullPath(archive).TrimEnd('\\');
+        root=Path.GetFullPath(archive).TrimEnd(Path.DirectorySeparatorChar);
         string key;
-        using(var hash=SHA256.Create()) key=BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(root.ToUpperInvariant()))).Replace("-","");
+        using(var hash=SHA256.Create()) key=BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(Platform.Windows?root.ToUpperInvariant():root))).Replace("-","");
         // Keep paths short enough for classic .NET Framework on Windows.
-        folder=Path.Combine(storage??Path.Combine(AppDomain.CurrentDomain.BaseDirectory,".replay-retention"),key.Substring(0,24));
+        folder=Path.Combine(storage??Path.Combine(Platform.Data,".replay-retention"),key.Substring(0,24));
         settings=Path.Combine(folder,"policy.json");
         try {
             if(File.Exists(settings)) {
@@ -149,13 +149,15 @@ public sealed class Retention {
         string sums=Path.Combine(path,"SHA256SUMS.txt");
         for(var dir=new DirectoryInfo(path);dir!=null;dir=dir.Parent) if(Linked(dir.FullName)) return null;
         if(Linked(sums) || new FileInfo(sums).Length>4194304) return null;
-        var allowed=new Regex(@"\A(?:"+id+@"\.(?:demo|header|final|replayinfo)|(?:match|checkpoints|stream)\.json|events\\event[0-9]+|checkpoints\\checkpoint[0-9]+)\z");
+        var allowed=new Regex(@"\A(?:"+id+@"\.(?:demo|header|final|replayinfo)|(?:match|checkpoints|stream)\.json|events/event[0-9]+|checkpoints/checkpoint[0-9]+)\z");
         var hashes=new Dictionary<string,string>();
         foreach(string line in File.ReadAllLines(sums)) {
             if(line.Length<=66 || line.Substring(64,2)!="  ") return null;
-            string name=line.Substring(66);
-            if(!allowed.IsMatch(name) || hashes.ContainsKey(name)) return null;
-            hashes.Add(name,line.Substring(0,64));
+            string name=line.Substring(66).Replace('\\','/');
+            if(!allowed.IsMatch(name)) return null;
+            string relative=name.Replace('/',Path.DirectorySeparatorChar);
+            if(hashes.ContainsKey(relative)) return null;
+            hashes.Add(relative,line.Substring(0,64));
         }
         foreach(string name in new[]{id+".demo",id+".header",id+".final",id+".replayinfo","match.json","stream.json","checkpoints.json"})
             if(!hashes.ContainsKey(name)) return null;
