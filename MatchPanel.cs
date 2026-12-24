@@ -74,10 +74,13 @@ public sealed partial class Browser {
         put(matchMode,16,74,278,25,l|t);
         put(new Label{BackColor=Color.FromArgb(210,220,233)},15,107,278,1,l|t);
         put(rosterTitle,16,114,278,29,l|t);
-        put(people,16,149,277,ph-291,l|t|b);
-        put(coverage,16,ph-138,278,78,l|b);
-        put(more,12,ph-49,157,36,l|b);
-        put(rosterCopy,175,ph-49,121,36,l|b);
+        put(people,16,149,277,ph-332,l|t|b);
+        put(coverage,16,ph-179,278,78,l|b);
+        put(more,12,ph-92,157,36,l|b);
+        put(rosterCopy,175,ph-92,121,36,l|b);
+        put(saveMatch,12,ph-49,284,36,l|b);
+        saveMatch.Click+=delegate {BackupSelection();};
+        tips.SetToolTip(saveMatch,"Save this finished match regardless of backup filters. Retention still applies.");
         coverage.ForeColor=indexInfo.ForeColor=Color.FromArgb(65,88,115);
         people.ForeColor=ForeColor;
         people.Font=new Font("Segoe UI",10.5f);
@@ -197,6 +200,7 @@ public sealed partial class Browser {
     async void SelectMatch(bool deep=false) {
         var row=list.SelectedItems.Count==1?(Replay)list.SelectedItems[0].Tag:null;
         copy.Enabled=row!=null;
+        UpdateBackupAction();
         string id=row==null?null:row.sessionName;
         if(!deep && selectedID==id && id!=null) return;
         if(selection!=null) selection.Cancel();
@@ -207,7 +211,7 @@ public sealed partial class Browser {
             if(row!=null && d==null) coverage.Text="Waiting for the background index. Results appear automatically.";
             return;
         }
-        if(row==null || offlineTest || (!deep && d!=null && (!showingSaved || d.Coverage=="Full recording"))) return;
+        if(row==null || offlineTest || (!deep && d!=null && d.Coverage!="Opening sample")) return;
         bool local=showingSaved;
         string folderPath=archive;
         var cts=selection=new CancellationTokenSource();
@@ -228,7 +232,8 @@ public sealed partial class Browser {
         var cts=indexing=new CancellationTokenSource();
         var local=showingSaved;
         var path=archive;
-        var batch=rows.Where(r=>Find(r.sessionName)==null || (local && Find(r.sessionName).Coverage!="Full recording")).ToList();
+        var batch=rows.Where(r=>Find(r.sessionName)==null || Find(r.sessionName).Coverage=="Opening sample" ||
+            (local && Find(r.sessionName).Coverage!="Full recording")).ToList();
         indexButton.Text="Stop indexing";
         int failed=0, scanned=0;
         try {

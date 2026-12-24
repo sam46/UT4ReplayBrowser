@@ -224,7 +224,7 @@ public static class MatchReader {
         }
         if(savedOnly) throw new IOException("Saved replay unavailable.");
         if(previous!=null && previous.Coverage=="Full recording") return previous;
-        if(previous!=null && !deep && previous.Coverage!="Opening") return previous;
+        if(previous!=null && !deep && previous.Coverage!="Opening" && previous.Coverage!="Opening sample") return previous;
         string url=Host+"replay/"+r.sessionName+"/";
         var d=previous??new MatchDetails {Duration=r.demoTimeInMs};
         if(previous==null) {

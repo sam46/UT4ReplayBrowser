@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using System.Web.Script.Serialization;
 
 public sealed partial class Browser {
     readonly TabControl tabs = new TabControl { Dock=DockStyle.Fill, Padding=new Point(22,7) };
@@ -72,10 +73,14 @@ public sealed partial class Browser {
     void SetupBackups() {
         try {
             var lines=File.ReadAllLines(settings);
-            if (lines.Length==2 && Platform.LocalFolder(lines[1])) {
+            if ((lines.Length==2 || lines.Length==3) && Platform.LocalFolder(lines[1])) {
                 archive=lines[1]; resume=lines[0]=="enabled";
+                if(lines.Length==3) {
+                    var filters=new JavaScriptSerializer().Deserialize<BackupFilters>(lines[2]);
+                    filters.Validate(true);preferences=filters;
+                }
             }
-        } catch (Exception) {resume=false;}
+        } catch (Exception) {resume=false;preferenceError=File.Exists(settings);}
         pathLabel.Text=archive;
         const AnchorStyles L=AnchorStyles.Left|AnchorStyles.Top, R=AnchorStyles.Right|AnchorStyles.Top, W=L|R;
         Action<Control,int,int,int,int,AnchorStyles> put=(control,x,y,w,h,anchors)=>{
@@ -85,23 +90,23 @@ public sealed partial class Browser {
             Font=new Font("Segoe UI",size,size>10 ? FontStyle.Bold : FontStyle.Regular),AutoEllipsis=true };
         put(label("Replay backups",18),24,12,460,44,L);
         put(hide,726,18,140,36,R);
-        put(label("Archive finished public matches for UT4 build 3525360, regardless of the filters on the Replays tab.",10),26,58,840,32,W);
         var box=new Panel { BackColor=Color.FromArgb(227,236,247) };
-        put(box,24,104,842,84,W);
+        put(box,24,63,842,78,W);
         indicator.SetBounds(14,24,36,36);
         badge.SetBounds(64,8,box.Width-76,32); badge.Anchor=W;
         progress.SetBounds(64,41,box.Width-76,30); progress.Anchor=W;
         box.Controls.AddRange(new Control[]{indicator,badge,progress});
-        put(label("One-time backup",12),26,208,360,32,L);
-        put(label("Save the current list once, skip completed matches, then stop.",10),26,241,575,43,W);
-        put(once,620,223,246,42,R);
-        put(new Label {BackColor=Color.FromArgb(207,216,229)},24,296,842,1,W);
-        put(label("Automatic backups",12),26,310,360,32,L);
-        put(label("Check every 5 minutes while the app runs. Resume unfinished downloads and retry failures in the background.",10),26,342,575,60,W);
-        put(backup,620,334,246,42,R);
+        put(label("Backup filters",12),26,149,178,32,L);
+        put(label("Every checked filter must match. Stop the backup to edit. Leave all unchecked to save all games.",10),202,149,664,32,W);
+        BuildBackupFilters(put);
+        put(new Label {BackColor=Color.FromArgb(207,216,229)},24,354,842,1,W);
+        put(label("Save the current list once or check every 5 minutes. Already saved matches are skipped.",10),26,363,391,60,W);
+        put(once,425,372,174,42,R);
+        put(backup,609,372,257,42,R);
         backup.ForeColor=Color.White; backup.BackColor=Color.FromArgb(24,77,153); backup.FlatStyle=FlatStyle.Flat;
-        put(new Label {BackColor=Color.FromArgb(207,216,229)},24,414,842,1,W);
-        put(label("Archive folder",12),26,429,360,32,L);
+        put(new Label {BackColor=Color.FromArgb(207,216,229)},24,427,842,1,W);
+        put(label("Archive folder",12),26,431,165,32,L);
+        put(sizeLabel,196,431,665,32,W);
         put(pathLabel,26,464,485,32,W);
         put(choose,528,458,170,38,R);
         put(folder,708,458,158,38,R);
@@ -115,7 +120,7 @@ public sealed partial class Browser {
             var icons=new[]{SystemIcons.Application,SystemIcons.Information,SystemIcons.Asterisk,SystemIcons.Warning};
             for(int i=0;i<symbols.Length;i++) symbols[i]=(Icon)icons[i].Clone();
         }
-        State(0,"Ready. Choose a backup mode below.");
+        State(0,preferenceError?"Could not load saved filters. Automatic backups paused. Review filters before starting.":"Ready. Choose a backup mode below.");
         var menu=new ContextMenuStrip();
         menu.Items.Add(trayStatus);
         menu.Items.Add("Show replay browser",null,delegate { RestoreWindow(); });
@@ -170,18 +175,20 @@ public sealed partial class Browser {
         } catch (Exception ex) {progress.Text="Cannot open archive. "+ex.Message;tabs.SelectedTab=backupPage;RestoreWindow();}
     }
     void Remember(bool enabled) {
-        try {ReplayArchive.Atomic(settings,Encoding.UTF8.GetBytes((enabled?"enabled":"paused")+"\n"+archive));}
-        catch (Exception) {pathLabel.Text=archive+" (could not save preference)";}
+        try {ReplayArchive.Atomic(settings,Encoding.UTF8.GetBytes((enabled?"enabled":"paused")+"\n"+archive+"\n"+new JavaScriptSerializer().Serialize(preferences)));}
+        catch (Exception) {progress.Text="Could not save backup preferences. Check write access to the app data folder.";}
     }
     void SyncButtons() {
         bool running=cancellation!=null, stopping=running && cancellation.IsCancellationRequested;
         choose.Enabled=!running;
+        LockFilters(running);
+        UpdateBackupAction();
         backup.Enabled=trayToggle.Enabled=!stopping && (!running || !single);
         once.Enabled=trayOnce.Enabled=!stopping && (!running || single);
         backup.Text=trayToggle.Text=running && !single ? "Disable automatic backups" : "Enable automatic backups";
         once.Text=trayOnce.Text=running && single ? "Stop one-time backup" : "Back up once";
     }
-    async void ToggleBackup(bool onceOnly) {
+    async void ToggleBackup(bool onceOnly,Replay selected=null) {
         if (cancellation!=null) {
             if (single!=onceOnly) return;
             if (!single) Remember(false);
@@ -190,17 +197,21 @@ public sealed partial class Browser {
             SyncButtons();
             return;
         }
+        string personalID=null;
+        if(selected==null && !PrepareFilters(out personalID)) return;
         single=onceOnly;
         var active=cancellation=new CancellationTokenSource();
         SyncButtons();
-        State(single?2:1,"Checking the archive and public replay list…");
+        State(single?2:1,selected!=null?"Saving "+selected.friendlyName+"…":"Checking the archive and replay list…");
         var notices=new Progress<string>(text=>{
             if (exiting || cancellation!=active || active.IsCancellationRequested) return;
             bool waiting=text.Contains("Low space") || text.Contains("retry") || text.Contains("Retrying") ||
                          text.Contains("Server busy") || text.Contains("unavailable");
             State(single?2:waiting?3:1,text);
         });
-        var worker=new ReplayArchive(archive,((IProgress<string>)notices).Report,active.Token);
+        var worker=runningWorker=new ReplayArchive(archive,((IProgress<string>)notices).Report,active.Token);
+        worker.Filters=preferences;worker.PersonalID=personalID;
+        AttachWorker(worker);
         worker.Policy=policy;
         if(library!=null) worker.Saved=library.Enqueue;
         worker.Started=()=>BeginInvoke(new Action(delegate {
@@ -208,15 +219,18 @@ public sealed partial class Browser {
         }));
         string result="Stopped. Unfinished downloads can resume on the next run.";
         try {
-            await Task.Run(()=>worker.Run(Cache,onceOnly));
+            await Task.Run(()=>worker.Run(Cache,onceOnly,selected));
             result=worker.Result ?? result;
         } catch (OperationCanceledException) {
             if (!active.IsCancellationRequested) result="Connection timed out. Try again later.";
         } catch (Exception ex) {
             result="Backup stopped. "+ex.Message;
         } finally {
-            active.Dispose(); cancellation=null;
-            if (!exiting) { SyncButtons(); State(0,result); }
+            active.Dispose(); cancellation=null;runningWorker=null;
+            if (!exiting) {
+                if(selected!=null || manualID!=null) {manualID=null;status.Text=result;}
+                SyncButtons(); State(0,result);RefreshSize();
+            }
         }
     }
 }

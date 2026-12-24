@@ -139,6 +139,7 @@ public sealed partial class Browser {
     int unreadable;
     int refreshRequest;
     void StartLibrary() {
+        RefreshSize();
         if(library!=null) library.Dispose();
         LoadRetention();
         libraryLoaded=libraryUnavailable=false;unreadable=0;
@@ -170,6 +171,8 @@ public sealed partial class Browser {
             if(showingSaved) detailRows=null;
         }
         saved.Text=localRows.Count<1000?"Saved matches ("+localRows.Count+")":"Saved ("+localRows.Count+")";
+        UpdateBackupAction();
+        if(batch.Added.Count+batch.Removed.Count>0 && tabs.SelectedTab==backupPage) RefreshSize();
         if(tabs.SelectedTab==retentionPage) RefreshPreview();
         tips.SetToolTip(saved,LibraryStatus());
         if(showingSaved) {

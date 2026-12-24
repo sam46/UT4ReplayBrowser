@@ -10,7 +10,7 @@ using System.Text;
 
 sealed class ArchiveTests : HttpMessageHandler {
     static readonly string A = new string('a',32), B = new string('b',32);
-    public int polls, files;
+    public int polls, files,personalPolls;
     public bool later;
     public string failed;
     public bool busy;
@@ -23,7 +23,10 @@ sealed class ArchiveTests : HttpMessageHandler {
         var r=new HttpResponseMessage(HttpStatusCode.OK);
         string path=req.RequestUri.AbsolutePath;
         if (req.Method!=HttpMethod.Get) throw new Exception("Expected GET");
-        if (req.RequestUri.AbsoluteUri==ReplayArchive.Listing) {
+        if (req.RequestUri.AbsoluteUri==ReplayArchive.Listing+"&user="+A) {
+            personalPolls++;
+            r.Content=new StringContent(new JavaScriptSerializer().Serialize(new {replays=new[]{Row(A,false)}}));
+        } else if (req.RequestUri.AbsoluteUri==ReplayArchive.Listing) {
             polls++;
             if (busy) r.StatusCode=(HttpStatusCode)429;
             r.Content=new StringContent(new JavaScriptSerializer().Serialize(new { replays = new[]{
@@ -153,6 +156,72 @@ sealed class ArchiveTests : HttpMessageHandler {
         Check(broken.files==6 && ReplayArchive.ReadMatches(partial).Count==1,"failed resume");
         Console.WriteLine("Failed chunk stayed pending and resumed from the last committed chunk.");
         await TestPolicy(root,server,captured[A]);
+        await TestFilters(root,captured[A]);
+    }
+    static async Task TestFilters(string root,MatchDetails d) {
+        MatchReader.Cache=Path.Combine(root,"filter-details");
+        var server=new ArchiveTests();
+        var a=server.Row(A,false);var b=server.Row(B,false);
+        var f=new BackupFilters {Players=new[]{"Pilot Ω","Other"},Servers=new[]{"Unreal Carnage","Phoenix"},Modes=new[]{"deathmatch"}};
+        try {new BackupFilters {PickModes=true}.Validate();throw new Exception("Empty enabled filter allowed all");}
+        catch(InvalidDataException){}
+        Check(f.Matches(d) && !f.Matches(null),"any player, mode, server");
+        f.AllPlayers=true;Check(!f.Matches(d),"require all selected players");
+        f.AllPlayers=false;f.Servers=new[]{"Phoenix"};Check(!f.Matches(d),"must also match server");
+        f.Servers=new[]{"Unreal Carnage"};f.Modes=new[]{"Elimination"};Check(!f.Matches(d),"must also match mode");
+        string dir=Path.Combine(root,"filter");
+        var worker=Worker(dir,server,CancellationToken.None);worker.Filters=f;
+        await worker.Run(null,true);
+        Check(ReplayArchive.ReadMatches(dir).Count==0 && server.files==3 && !Directory.Exists(Path.Combine(dir,"Pending",A)),"exclude without full download");
+        f.Modes=new[]{"Deathmatch"};
+        var next=Worker(dir,server,CancellationToken.None);next.Filters=f;
+        await next.Run(null,true);
+        Check(ReplayArchive.ReadMatches(dir).Count==1,"filtered one time");
+        var old=BackupFilters.Size(dir);
+        File.WriteAllBytes(Path.Combine(dir,"Pending","size-test"),new byte[173]);
+        Check(old>0 && BackupFilters.Size(dir)==old+173,"size includes partial files");
+        var direct=Worker(dir,server,CancellationToken.None);
+        direct.Filters=new BackupFilters {Players=new[]{"Other"}};
+        int before=server.polls;
+        await direct.Run(null,true,b);
+        Check(server.polls==before && ReplayArchive.ReadMatches(dir).Count==2,"direct match should skip listing and filters");
+        var live=Worker(dir,server,CancellationToken.None);
+        try {await live.Run(null,true,server.Row(B,true));throw new Exception("live saved");}catch(InvalidDataException){}
+        var autoDir=Path.Combine(root,"mine");
+        var personal=new BackupFilters {Mine=true,Account=BackupFilters.AccountKey(A),Modes=new[]{"Elimination"}};
+        var noAccount=Worker(autoDir,server,CancellationToken.None);noAccount.Filters=personal;
+        try {await noAccount.Run(null,true);throw new Exception("personal fell back to public");} catch(InvalidOperationException){}
+        Worker(autoDir,server,CancellationToken.None).Enqueue(new[]{b});
+        using(var cts=new CancellationTokenSource(12000)) {
+            var auto=Worker(autoDir,server,cts.Token);
+            auto.Filters=personal;auto.PersonalID=A;
+            var idle=new TaskCompletionSource<bool>();
+            var selected=new TaskCompletionSource<bool>();
+            auto.Inspected=(row,details)=>idle.TrySetResult(true);
+            auto.SelectionFinished=text=>selected.TrySetResult(text.StartsWith("Saved"));
+            var job=auto.Run(null,false);
+            Check(await Task.WhenAny(idle.Task,job)==idle.Task,"personal poll did not inspect match");
+            Check(server.polls==before && server.personalPolls==1 && ReplayArchive.ReadMatches(autoDir).Count==0,"automatic excludes nonmatching mode");
+            Check(auto.RequestSelection(b),"manual priority queue");
+            Check(await Task.WhenAny(job,selected.Task)==selected.Task && selected.Task.Result,"priority selection while automatic");
+            cts.Cancel();try{await job;}catch(OperationCanceledException){}
+            Check(ReplayArchive.ReadMatches(autoDir).Count==1 && ReplayArchive.ReadMatches(autoDir)[0].sessionName==B,"only selected override");
+        }
+        string autoAccept=Path.Combine(root,"auto-filter");
+        Worker(autoAccept,server,CancellationToken.None).Enqueue(new[]{b});
+        using(var cts=new CancellationTokenSource(10000)) {
+            var auto=Worker(autoAccept,server,cts.Token);
+            auto.Filters=new BackupFilters {Mine=true,Account=BackupFilters.AccountKey(A),Servers=f.Servers,Modes=f.Modes};
+            auto.PersonalID=A;
+            auto.Saved=row=>cts.Cancel();
+            try{await auto.Run(null,false);}catch(OperationCanceledException){}
+            var found=ReplayArchive.ReadMatches(autoAccept);
+            Check(found.Count==1 && found[0].sessionName==A && server.polls==before &&
+                File.Exists(Path.Combine(autoAccept,"Pending",B+".json")),"personal backup must leave unrelated tickets alone");
+        }
+        var roundTrip=new JavaScriptSerializer().Deserialize<BackupFilters>(new JavaScriptSerializer().Serialize(f));
+        Check(roundTrip.Matches(d) && roundTrip.Players.Length==2,"backup filter settings");
+        Console.WriteLine("Backup filters, account scope, priority selection, live exclusion, single-match backup and folder size passed.");
     }
     static async Task TestPolicy(string root,ArchiveTests server,MatchDetails d) {
         var rule=new MatchRule {Players=new[]{"Someone","PILOT Ω"},Servers=new[]{"Phoenix"}};

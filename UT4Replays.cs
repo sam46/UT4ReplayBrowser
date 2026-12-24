@@ -163,16 +163,18 @@ public sealed partial class Browser : Form {
             status.Text = "Clipboard busy. Try copying again.";
         }
     }
-    async Task MyMatches() {
-        string id;
+    static string LocalAccount() {
         try {
             var cloud = Platform.Windows
                 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"UnrealTournament","Saved","Cloud")
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Epic","UnrealTournament","Saved","Cloud");
             var ids = Directory.GetDirectories(cloud).Select(p => Path.GetFileName(p)).Where(Replay.ValidID).ToArray();
-            if (ids.Length != 1) { status.Text = "No single UT4 account found. Use the public list instead."; return; }
-            id = ids[0];
-        } catch (Exception) { status.Text = "Could not locate a UT4 account folder."; return; }
+            return ids.Length==1?ids[0]:null;
+        } catch (Exception) { return null; }
+    }
+    async Task MyMatches() {
+        string id=LocalAccount();
+        if(id==null) {status.Text="No single UT4 account found. Use the public list instead.";return;}
         if (MessageBox.Show(this, "Send the UT4 account ID from your Saved\\Cloud folder to replayserver.azurewebsites.net to filter matches? Personal results stay in memory only.",
             "My replays", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
             await RefreshList(id);

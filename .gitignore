@@ -17,3 +17,5 @@
 !/.gitattributes
 !/build-linux.sh
 !/Platform.cs
+!/BackupFilters.cs
+!/BackupControls.cs

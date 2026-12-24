@@ -11,8 +11,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
-// Only public playback endpoints are used. No login, viewer registration or server mutations.
-public sealed class ReplayArchive {
+// Read-only replay endpoints. Personal listings require an explicit account selection.
+public sealed partial class ReplayArchive {
     const string Host = "https://replayserver.azurewebsites.net/";
     public const string Listing = Host + "replay?app=UnrealTournament&cl=3525360";
     public const long Reserve = 10L * 1024 * 1024 * 1024;
@@ -165,7 +165,8 @@ public sealed class ReplayArchive {
         foreach (var r in items) {
             stop.ThrowIfCancellationRequested();
             if (!Replay.ValidID(r.sessionName) || r.bIsLive || r.changelist != 3525360 ||
-                r.app != "UnrealTournament" || Done(r.sessionName) || (Policy!=null && Policy.Skipped(r.sessionName))) continue;
+                r.app != "UnrealTournament" || Done(r.sessionName) || excluded.Contains(r.sessionName) ||
+                (PersonalID!=null && !personal.Contains(r.sessionName)) || (Policy!=null && Policy.Skipped(r.sessionName))) continue;
             var ticket = Path.Combine(queue,r.sessionName+".json");
             if (!File.Exists(ticket)) {WriteJson(ticket,r); added++;}
         }
@@ -174,9 +175,10 @@ public sealed class ReplayArchive {
     async Task<List<Replay>> Poll() {
         nextPoll = DateTime.UtcNow.Add(Interval);
         try {
-            using (var response = await Get(Listing)) {
+            using (var response = await Get(Listing+(PersonalID==null?"":"&user="+PersonalID))) {
                 var result = Replay.Parse(await response.Content.ReadAsStringAsync());
-                if (result.Count == 0) throw new InvalidDataException("Empty public list");
+                if (PersonalID==null && result.Count==0) throw new InvalidDataException("Empty public list");
+                if (PersonalID!=null) foreach(var row in result) if(!row.bIsLive) personal.Add(row.sessionName);
                 int added = Enqueue(result);
                 pending += added;
                 if (added != 0) Log("Queued " + added + " finished matches.");
@@ -190,24 +192,46 @@ public sealed class ReplayArchive {
             throw;
         }
     }
-    public async Task Run(string initialPublicCache, bool once) {
+    public async Task Run(string initialPublicCache, bool once,Replay selected=null) {
+        try {await RunLocked(initialPublicCache,once,selected);}
+        finally {EndSelections();}
+    }
+    async Task RunLocked(string initialPublicCache, bool once,Replay selected) {
+        if(selected==null) {
+            Filters.Validate();
+            if(Filters.Mine && (!Replay.ValidID(PersonalID) || Filters.Account!=BackupFilters.AccountKey(PersonalID)))
+                throw new InvalidOperationException("Verify Only my games before backing up.");
+            if(!Filters.Mine && PersonalID!=null) throw new InvalidOperationException("Account filter is off.");
+        }
         continuous=!once;
         Directory.CreateDirectory(root);
         using (var guard = new FileStream(Path.Combine(root,"archive.lock"),FileMode.OpenOrCreate,FileAccess.Write,FileShare.None)) {
             Directory.CreateDirectory(matches);
             Directory.CreateDirectory(queue);
+            if(selected!=null) {
+                if(!once) throw new InvalidOperationException("A selected backup must be a single run.");
+                if(selected.bIsLive || !Replay.ValidID(selected.sessionName)) throw new InvalidDataException("Select a finished match.");
+                bool exists=Done(selected.sessionName);
+                try {await Save(selected);}
+                catch(SpaceException) {throw new IOException("Not enough room to keep 10 GiB free.");}
+                catch(SlowDown) {throw new IOException("Replay service busy. Try again later.");}
+                Result=(exists?"Already saved · ":"Saved · ")+selected.friendlyName;
+                Log("Selected replay "+selected.sessionName);
+                return;
+            }
             if (Started!=null) Started();
             saved = Directory.EnumerateDirectories(matches).Select(Path.GetFileName).Count(id => Replay.ValidID(id) && Done(id));
-            if (!once && File.Exists(initialPublicCache)) {
+            if (!once && PersonalID==null && File.Exists(initialPublicCache)) {
                 try {Enqueue(Replay.Parse(File.ReadAllText(initialPublicCache)));}
                 catch (Exception e) {stop.ThrowIfCancellationRequested(); Log("Cached list: "+e.Message);}
             }
             Log(once ? "One-time backup started." : "Automatic backup started.");
-            int original=saved;
+            int original=saved,skipped=0;
             while (true) {
                 stop.ThrowIfCancellationRequested();
                 TimeSpan pause=TimeSpan.Zero;
                 try {
+                    await ServeSelection();
                     Space(32*1024*1024);
                     HashSet<string> snapshot=null;
                     if (once) {
@@ -216,7 +240,8 @@ public sealed class ReplayArchive {
                     } else if (DateTime.UtcNow >= nextPoll) await Poll();
                     var jobs = Directory.GetFiles(queue,"*.json")
                         .Where(p => Replay.ValidID(Path.GetFileNameWithoutExtension(p)) &&
-                            (snapshot==null || snapshot.Contains(Path.GetFileNameWithoutExtension(p)))).ToList();
+                            (snapshot==null || snapshot.Contains(Path.GetFileNameWithoutExtension(p))) &&
+                            (PersonalID==null || personal.Contains(Path.GetFileNameWithoutExtension(p)))).ToList();
                     pending = jobs.Count;
                     // Oldest completed matches are closest to expiring on the service.
                     var batch = new List<Replay>();
@@ -231,15 +256,22 @@ public sealed class ReplayArchive {
                         } catch (Exception e) { retry[id]=DateTime.UtcNow.AddHours(1); Log(id+" "+e.Message); }
                     }
                     if (batch.Count == 0 && !once) {
-                        Report(pending == 0 ? "Up to date. Checking every 5 min." : "Waiting to retry. See backup.log.");
-                        await Task.Delay(Math.Max(1,(int)Math.Min(15000,(nextPoll-DateTime.UtcNow).TotalMilliseconds)),stop);
+                        Report(pending == 0 ? "Up to date. "+skipped+" filtered out. Checking every 5 min." : "Waiting to retry. See backup.log.");
+                        await wake.WaitAsync(Math.Max(1,(int)Math.Min(15000,(nextPoll-DateTime.UtcNow).TotalMilliseconds)),stop);
                         continue;
                     }
                     foreach (var r in batch.OrderBy(x => x.LocalTime)) {
                         stop.ThrowIfCancellationRequested();
+                        await ServeSelection();
                         int delay=0;
                         if (!once && DateTime.UtcNow >= nextPoll) await Poll();
                         try {
+                            if(!Done(r.sessionName) && !await Eligible(r)) {
+                                File.Delete(Path.Combine(queue,r.sessionName+".json"));
+                                excluded.Add(r.sessionName);retry.Remove(r.sessionName);
+                                pending--;skipped++;
+                                continue;
+                            }
                             await Save(r);
                             File.Delete(Path.Combine(queue,r.sessionName+".json"));
                             retry.Remove(r.sessionName);
@@ -257,8 +289,9 @@ public sealed class ReplayArchive {
                         if (delay>0) await Task.Delay(delay,stop);
                     }
                     if (once) {
-                        Result=String.Format("Finished at {0:t}   ·   {1} new   ·   {2} already saved   ·   {3} incomplete",
-                            DateTime.Now,saved-original,snapshot.Count-pending-(saved-original),pending);
+                        await ServeSelection();
+                        Result=String.Format("Finished at {0:t}   ·   {1} new   ·   {2} filtered out   ·   {3} incomplete   ·   {4} already saved or excluded by retention",
+                            DateTime.Now,saved-original,skipped,pending,snapshot.Count-pending-(saved-original)-skipped);
                         Log(Result);
                         return;
                     }
