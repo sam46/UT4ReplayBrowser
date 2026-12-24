@@ -51,7 +51,12 @@ public sealed partial class Browser {
         Place(playerFilter,w-323,67,303,28,r|t);
         tips.SetToolTip(playerFilter,"Pick a player or type the start of their name to filter the local archive.");
         playerFilter.SelectedIndexChanged+=delegate {if(!drawing && showingSaved) RenderRows();};
-        Place(indexInfo,21,103,w-246,28,l|r|t);
+        Place(indexInfo,21,103,w-366,28,l|r|t);
+        var legend=new LinkLabel {Text="Status legend",TextAlign=ContentAlignment.MiddleCenter,LinkColor=Color.FromArgb(24,77,153)};
+        Place(legend,w-340,103,120,28,r|t);
+        legend.LinkClicked+=delegate {
+            using(var dialog=StatusLegend()) dialog.ShowDialog(this);
+        };
         Place(ruleButton,w-214,101,194,32,r|t);
         ruleButton.Click+=delegate {
             if(searchRule==null) tabs.SelectedTab=retentionPage;
@@ -158,9 +163,9 @@ public sealed partial class Browser {
     }
     void IndexLabel() {
         if(showingSaved)
-            indexInfo.Text=LibraryStatus()+"    •    All saved locally. A replay outside the recent list may still be online.";
+            indexInfo.Text=LibraryStatus()+"    •    All matches here are saved locally.";
         else if(indexing==null)
-            indexInfo.Text=details.Count+" of "+rows.Count+" indexed    •    Search by map, player, server or mode. Select a match for details or index the list.";
+            indexInfo.Text=details.Count+" of "+rows.Count+" indexed    •    Search by map, player, server or mode. Select a match for details.";
     }
     void ShowMatch(Replay row,MatchDetails d) {
         people.Items.Clear();

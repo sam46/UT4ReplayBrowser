@@ -37,6 +37,29 @@ public sealed partial class Browser {
     readonly Dictionary<string,CloudCheck> cloudResults=new Dictionary<string,CloudCheck>(StringComparer.OrdinalIgnoreCase);
     CancellationTokenSource cloudScan;
     string checkingID;
+    Form StatusLegend() {
+        var dialog=new Form {Text="Replay status legend",Font=Font,ForeColor=ForeColor,BackColor=Color.White,
+            StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
+            MinimizeBox=false,MaximizeBox=false,ShowInTaskbar=false,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink};
+        var table=new TableLayoutPanel {ColumnCount=2,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Padding=new Padding(16)};
+        dialog.Controls.Add(table);
+        Action<string,string> row=(label,meaning)=>{
+            table.Controls.Add(new Label {Text=label,AutoSize=true,Margin=new Padding(4,6,18,6),ForeColor=Color.FromArgb(24,77,153)});
+            table.Controls.Add(new Label {Text=meaning,AutoSize=true,MaximumSize=new Size(460,0),Margin=new Padding(4,6,4,6)});
+        };
+        row("On disk","Yes means the match is in the selected backup folder. No means it’s absent. Checking means a scan is running. Unknown means the folder is unavailable.");
+        row("Cloud","Every match in Saved matches is local. Check cloud requests one replay header. Check cloud list checks the filtered matches.");
+        row("Listed","The match appeared in the latest public list loaded by the app.");
+        row("Not listed","The match was absent from that list. It may still be online.");
+        row("Checking","The app is requesting the replay header.");
+        row("Online","The server returned a valid replay header. Full playback is unverified.");
+        row("Not found","The server reported the replay header missing (HTTP 404 or 410).");
+        row("Unknown","No public list is loaded, or the check was inconclusive.");
+        var close=new Button {Text="Close",DialogResult=DialogResult.OK,Anchor=AnchorStyles.Right,Size=new Size(94,34),Margin=new Padding(4,12,4,4)};
+        table.Controls.Add(close,1,8);
+        dialog.AcceptButton=dialog.CancelButton=close;
+        return dialog;
+    }
     void PublicListingChanged() {
         listedIDs.Clear();
         foreach(var row in publicFeed.Rows) listedIDs.Add(row.sessionName);

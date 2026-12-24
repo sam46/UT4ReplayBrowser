@@ -23,3 +23,18 @@ tar -xzf UT4ReplayBrowser-linux-x64.tar.gz
 ```
 
 Both builds are unsigned. [SHA-256 checksums](https://github.com/sam46/UT4ReplayBrowser/releases/latest/download/SHA256SUMS.txt) · [All releases](https://github.com/sam46/UT4ReplayBrowser/releases) · [Developer guide](DEVELOPMENT.md)
+
+## Replay status legend
+
+**On disk** shows whether the selected backup folder contains the match. **Saved matches** lists local copies and shows their **Cloud** status.
+
+| Cloud status | Meaning |
+| --- | --- |
+| Listed | The match appeared in the latest public list loaded by the app. |
+| Not listed | The match was absent from that list. It may still be online. |
+| Checking | The app is requesting the replay header. |
+| Online | The server returned a valid replay header. Full playback is unverified. |
+| Not found | The server reported the replay header missing (HTTP 404 or 410). |
+| Unknown | No public list is loaded, or the check was inconclusive. |
+
+Use **Check cloud** for one saved match or **Check cloud list** for the filtered list. Both request only replay headers.
