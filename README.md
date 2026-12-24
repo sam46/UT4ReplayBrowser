@@ -9,7 +9,7 @@ That's a work in progress still.
 
 ### Windows
 
-1. Download [Latest UT4ReplayBrowser.exe](https://github.com/sam46/UT4ReplayBrowser/releases/latest/download/UT4ReplayBrowser.exe) from the GitHub [Releases](https://github.com/sam46/UT4ReplayBrowser/releases) tab.
+1. Download [latest UT4ReplayBrowser.exe](https://github.com/sam46/UT4ReplayBrowser/releases/latest/download/UT4ReplayBrowser.exe) from the GitHub [Releases](https://github.com/sam46/UT4ReplayBrowser/releases) tab.
 2. Save it in a folder you can write to, then run it. No installer is needed.
 
 Requires .NET Framework 4.8.
