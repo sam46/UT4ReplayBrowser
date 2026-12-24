@@ -65,32 +65,8 @@ On Windows, minimize to the tray. Gray means automatic downloads are off, blue i
 
 The archive contains completed recordings in **Matches**, partial downloads in **Pending**, and a backup log. Double-click a saved row to open its folder. Playback of the saved format in UT4 has not been verified.
 
-The app stores cached public listings, backup preferences, replay details (including display names) and archive-specific retention rules beside the executable on Windows or in the per-user data directory on Linux. Keep these private. The build uses only tracked application files.
+The app stores cached public listings, backup preferences, replay details (including display names) and archive-specific retention rules beside the executable on Windows or in the per-user data directory on Linux. Keep these private.
 
-## Continuous integration and releases
+## Development
 
-The [build workflow](.github/workflows/build-release.yml) tests Windows and Linux on pull requests, branch pushes, manual runs and version tags. Each run keeps its build artifacts for seven days. Only pushes of tags such as `v1.2.0` publish a GitHub release. Both jobs must pass. The release job publishes the tested Windows executable, Linux tarball and `SHA256SUMS.txt`. An already published version stays unchanged.
-
-To release a tested commit, choose a new version, create its tag and push that tag to GitHub.
-
-```bash
-git tag v1.3.0
-git push origin v1.3.0
-```
-
-## Build and test
-
-On Ubuntu 24.04 x86-64 the build uses Mono and checks the extracted executable under a virtual display.
-
-```bash
-sudo apt-get install mono-devel libgdiplus ca-certificates-mono xvfb xauth fonts-dejavu-core
-bash build-linux.sh --test
-```
-
-Run Windows PowerShell in the source folder with the .NET Framework compiler installed. Close any browser running from this folder first.
-
-```powershell
-.\Build.ps1 -Test
-```
-
-The offline tests generate sample data, exercise the Windows Forms filters and use a temporary archive for backup, indexing and deletion tests. Omit the switch for a build only. The optional environment variable UT4_TEST_LIBRARY=1 adds a hidden-window check against an existing local archive with a recognized player and server. It disables backup and retention actions during the check. UT4_TEST_RENDER=1 is a separate live test that requires a cached listing and contacts the public service.
+See the [developer guide](DEVELOPMENT.md) for source files, build instructions, tests and releases.
