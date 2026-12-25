@@ -133,30 +133,27 @@ public sealed partial class ReplayArchive {
         lock(selectionLock) {priority=null;}
         if(SelectionFinished!=null) SelectionFinished(result);
     }
-    // Check small samples before creating a replay folder. Use the same rate limit as downloads.
+    // Use the shared indexing budget before creating a replay folder.
     internal async Task<bool> Eligible(Replay row) {
         if(!Filters.NeedsDetails) return true;
         Report("Checking filters · "+row.friendlyName);
         var d=MatchReader.Cached(row);
         if(d==null) {
             d=new MatchDetails {Duration=row.demoTimeInMs};
-            using(var response=await Get(Host+"replay/"+row.sessionName+"/file/stream.0"))
-                d.Inspect(await Binary(response));
+            d.Inspect(await MatchReader.Sample(Requests,Transport,Host+"replay/"+row.sessionName+"/file/stream.0",stop,true));
         }
         if(Filters.NeedsCheck(d)) {
             Points list;
-            using(var response=await Get(Host+"replay/"+row.sessionName+"/event?group=checkpoint"))
+            using(var response=await Requests.Get(Transport,Host+"replay/"+row.sessionName+"/event?group=checkpoint",stop,true)) {
+                if(response.StatusCode!=System.Net.HttpStatusCode.OK) throw new IOException("HTTP "+(int)response.StatusCode);
                 list=json.Deserialize<Points>(await response.Content.ReadAsStringAsync());
-            if(list==null || list.events==null) throw new InvalidDataException("Checkpoint list unavailable");
-            int seen=0;
-            foreach(var point in list.events.OrderByDescending(p=>p.time1)) {
-                if(!Replay.ValidID(point.id)) throw new InvalidDataException("Invalid checkpoint ID");
-                using(var response=await Get(Host+"event/"+point.id)) d.Inspect(await Binary(response));
-                seen++;
-                if(Filters.Matches(d) || Filters.Mismatch(d)) break;
             }
+            if(list==null || list.events==null) throw new InvalidDataException("Checkpoint list unavailable");
+            var points=list.events.OrderByDescending(p=>p.time1).ToArray();
+            int seen=await MatchReader.Checkpoints(Requests,Transport,points,d,stop,Filters);
             d.Coverage=seen==0?"Opening only":seen==list.events.Count?"All checkpoints":"Partial checkpoints";
         }
+        stop.ThrowIfCancellationRequested();
         if(d.Coverage=="Opening") d.Coverage="Opening sample";
         MatchReader.Store(row,d);
         if(Inspected!=null) Inspected(row,d);

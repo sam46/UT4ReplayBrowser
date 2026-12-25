@@ -15,14 +15,17 @@ sealed class ArchiveTests : HttpMessageHandler {
     public bool later;
     public string failed;
     public bool busy;
+    public bool twoPoints;
+    public Func<HttpRequestMessage,CancellationToken,Task> beforeResponse;
     public HttpStatusCode headerStatus=HttpStatusCode.OK;
     public bool invalidHeader;
     Replay Row(string id, bool live) {
         return new Replay { app="UnrealTournament",changelist=3525360,sessionName=id,
             friendlyName="Map",timestamp="2026-12-20T00:00:00Z",demoTimeInMs=2000,bIsLive=live };
     }
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken token) {
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken token) {
         token.ThrowIfCancellationRequested();
+        if(beforeResponse!=null) await beforeResponse(req,token);
         var r=new HttpResponseMessage(HttpStatusCode.OK);
         string path=req.RequestUri.AbsolutePath;
         if (req.Method!=HttpMethod.Get) throw new Exception("Expected GET");
@@ -36,9 +39,10 @@ sealed class ArchiveTests : HttpMessageHandler {
                 Row(A,false),Row(A,false),Row(B,!later || polls==1),Row("../invalid",false)
             }}));
         } else {
-            files++;
+            Interlocked.Increment(ref files);
             if (path.EndsWith("/event")) {
-                r.Content=new StringContent("{\"events\":[{\"id\":\""+A+"\",\"meta\":\"1\",\"time1\":1000,\"time2\":1000}]}");
+                var extra=twoPoints?",{\"id\":\""+B+"\",\"time1\":500}":"";
+                r.Content=new StringContent("{\"events\":[{\"id\":\""+A+"\",\"meta\":\"1\",\"time1\":1000,\"time2\":1000}"+extra+"]}");
             } else {
                 byte[] data;
                 if (path.EndsWith("/replay.header")) {
@@ -51,12 +55,12 @@ sealed class ArchiveTests : HttpMessageHandler {
                     r.Headers.Add("NumChunks","2");r.Headers.Add("Time","2000");
                     r.Headers.Add("MTime1",(1000*n).ToString());r.Headers.Add("MTime2",(1000*n+1000).ToString());
                     data=new byte[]{(byte)n,2,3};
-                } else if (path=="/event/"+A) {
+                } else if (path=="/event/"+A || path=="/event/"+B) {
                     using(var memory=new MemoryStream())
                     using(var w=new BinaryWriter(memory)) {
                         w.Write((byte)0x2c);AddString(w,"Deathmatch on DM-Test");
                         w.Write((byte)0x2e);AddString(w,"Unreal Carnage");
-                        w.Write((byte)0x24);AddString(w,"Pilot Ω",true);
+                        w.Write((byte)0x24);AddString(w,path=="/event/"+A?"Pilot Ω":"Early",true);
                         w.Write(new byte[]{0x26,0x40,1,1,0,0,0x34,0x91,4});
                         data=memory.ToArray();
                     }
@@ -67,7 +71,7 @@ sealed class ArchiveTests : HttpMessageHandler {
             }
             if(failed!=null && path.EndsWith(failed)) r.StatusCode=HttpStatusCode.NotFound;
         }
-        return Task.FromResult(r);
+        return r;
     }
     static void Check(bool ok,string msg) { if(!ok) throw new Exception(msg); }
     static void AddString(BinaryWriter writer,string text,bool wide=false) {
@@ -158,8 +162,52 @@ sealed class ArchiveTests : HttpMessageHandler {
     }
     static ReplayArchive Worker(string dir,ArchiveTests server,CancellationToken token) {
         return new ReplayArchive(dir,null,token) {
+            Requests=new ReplayRequests(),
             Transport=new HttpClient(new NetworkActivity.MeteredHandler(server,NetworkActivity.Shared,32*1024*1024),false),
             FreeSpace=()=>long.MaxValue};
+    }
+    static async Task TestIndexing(string root) {
+        MatchReader.Cache=Path.Combine(root,"index-details");
+        var server=new ArchiveTests {twoPoints=true};
+        var requests=new ReplayRequests();
+        var both=new TaskCompletionSource<bool>();
+        var resume=new TaskCompletionSource<bool>();
+        int started=0;
+        server.beforeResponse=(req,t)=>{
+            if(Interlocked.Increment(ref started)==2) both.TrySetResult(true);
+            return resume.Task;
+        };
+        using(var client=new HttpClient(server))
+        using(var stop=new CancellationTokenSource()) {
+            var token=CancellationToken.None;
+            var a=server.Row(A,false);var b=server.Row(B,false);
+            var one=MatchReader.Read(a,root,false,false,token,requests,client);
+            var two=MatchReader.Read(b,root,false,false,token,requests,client);
+            Check(await Task.WhenAny(both.Task,Task.Delay(3000))==both.Task,"list reads must overlap");
+            var waiting=requests.Get(client,ReplayArchive.Listing,stop.Token,true);
+            stop.Cancel();
+            try {await waiting;throw new Exception("queued read ignored cancellation");} catch(OperationCanceledException) {}
+            Check(started==2,"third request escaped the limit");
+            resume.SetResult(true);
+            foreach(var d in await Task.WhenAll(one,two))
+                Check(d.Players.SequenceEqual(new[]{"Pilot Ω"}) && d.Coverage=="Opening + last checkpoint","list roster");
+            int count=started;
+            await MatchReader.Read(a,root,false,false,token,requests,client);
+            Check(started==count,"cached list must not download again");
+            var deep=await MatchReader.Read(a,root,false,true,token,requests,client);
+            Check(deep.Players.SequenceEqual(new[]{"Early","Pilot Ω"}) && deep.Coverage=="All checkpoints","deep roster");
+            var worker=Worker(root,server,token);
+            worker.Filters=new BackupFilters {Players=new[]{"Early"}};
+            Check(await worker.Eligible(b) && MatchReader.Cached(b).Players.Contains("Early"),"backup must check earlier players");
+            server.busy=true;
+            try {await requests.Get(client,ReplayArchive.Listing,token,true);throw new Exception("missed throttle");}
+            catch(ReplayArchive.SlowDown) {}
+            count=started;
+            try {await requests.Get(client,ReplayArchive.Listing,token,false);throw new Exception("missed cooldown");}
+            catch(ReplayArchive.SlowDown) {}
+            Check(started==count,"backup must respect index cooldown");
+        }
+        Console.WriteLine("Parallel list reads, queued cancellation, checkpoint coverage, cache and shared throttling passed.");
     }
     static async Task TestCloud() {
         var server=new ArchiveTests();
@@ -265,6 +313,7 @@ sealed class ArchiveTests : HttpMessageHandler {
         Console.WriteLine("Local playback, seeking, isolation, request limits and cleanup passed.");
     }
     static async Task Test(string root) {
+        await TestIndexing(root);
         MatchReader.Cache=Path.Combine(root,"details");
         await TestNetwork();
         await TestCloud();

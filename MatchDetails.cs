@@ -137,11 +137,10 @@ public sealed class MatchDetails {
 }
 
 public static class MatchReader {
-    const string Host="https://replayserver.azurewebsites.net/";
+    const string Host=ReplayArchive.Host;
     internal static string Cache=Path.Combine(Platform.Data,".replay-details");
     static readonly HttpClient Client=NetworkActivity.Client(20,32);
-    static readonly SemaphoreSlim Gate=new SemaphoreSlim(1,1);
-    static DateTime next;
+    static readonly object cacheLock=new object();
     static string FileName(Replay r) {
         if(!Replay.ValidID(r.sessionName)) throw new InvalidDataException("Invalid replay ID");
         return Path.Combine(Cache,r.sessionName+".json");
@@ -161,37 +160,55 @@ public static class MatchReader {
         if(r.bIsLive) return;
         try {
             Directory.CreateDirectory(Cache);
-            lock(Gate) {
+            lock(cacheLock) {
                 var old=Cached(r);
                 if(old!=null && d.Coverage!="Full recording" && (old.Coverage=="Full recording" || old.Samples>d.Samples)) return;
                 ReplayArchive.Atomic(FileName(r), Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(d)));
             }
         } catch(IOException) {} catch(UnauthorizedAccessException) {}
     }
-    static async Task<byte[]> Get(string url,CancellationToken token) {
-        await Gate.WaitAsync(token).ConfigureAwait(false);
-        try {
-            var wait=next-DateTime.UtcNow;
-            if(wait.TotalSeconds>3) throw new IOException("Replay service busy. Try later.");
-            if(wait.TotalMilliseconds>=1) await Task.Delay(wait,token).ConfigureAwait(false);
-            using(var res=await Client.GetAsync(url,token).ConfigureAwait(false)) {
-                next=DateTime.UtcNow.AddMilliseconds(300);
-                if((int)res.StatusCode==429 || (int)res.StatusCode==503) {
-                    var retry=res.Headers.RetryAfter;
-                    var until=DateTimeOffset.UtcNow.AddMinutes(5);
-                    if(retry!=null) {
-                        var requested=retry.Date ?? DateTimeOffset.UtcNow.Add(retry.Delta??TimeSpan.Zero);
-                        if(requested>until) until=requested;
-                    }
-                    next=until.UtcDateTime;
-                    throw new IOException("Replay service busy. Try later.");
-                }
-                res.EnsureSuccessStatusCode();
-                var bytes=await res.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-                if(bytes.Length==0) throw new InvalidDataException("No replay data");
-                return bytes;
+    internal static async Task<byte[]> Sample(ReplayRequests requests,HttpClient client,string url,CancellationToken token,bool binary) {
+        using(var res=await requests.Get(client,url,token,true).ConfigureAwait(false)) {
+            if(binary) {
+                if(res.StatusCode!=HttpStatusCode.OK) throw new IOException("HTTP "+(int)res.StatusCode);
+                return await ReplayArchive.Binary(res).ConfigureAwait(false);
             }
-        } finally { Gate.Release(); }
+            res.EnsureSuccessStatusCode();
+            var bytes=await res.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+            if(bytes.Length==0) throw new InvalidDataException("No replay data");
+            return bytes;
+        }
+    }
+    // Only the transfers overlap. Decode in the requested order on a single
+    // owner of the roster, including the early exit for a decisive filter.
+    internal static async Task<int> Checkpoints(ReplayRequests requests,HttpClient client,ReplayArchive.Point[] points,
+        MatchDetails d,CancellationToken token,BackupFilters filters=null) {
+        int seen=0;
+        while(seen<points.Length) {
+            token.ThrowIfCancellationRequested();
+            int count=Math.Min(2,points.Length-seen);
+            var reads=new Task<byte[]>[count];
+            for(int i=0;i<count;i++) {
+                string id=points[seen+i].id;
+                if(!Replay.ValidID(id)) throw new InvalidDataException("Invalid checkpoint ID");
+            }
+            for(int i=0;i<count;i++)
+                reads[i]=Sample(requests,client,Host+"event/"+points[seen+i].id,token,filters!=null);
+            try {await Task.WhenAll(reads).ConfigureAwait(false);}
+            catch(ReplayArchive.SlowDown) {throw;}
+            catch(Exception) {
+                // Observe both results, then propagate errors in replay order.
+                // A failed lookahead is irrelevant if the first sample settles the filter.
+                token.ThrowIfCancellationRequested();
+            }
+            foreach(var read in reads) {
+                token.ThrowIfCancellationRequested();
+                d.Inspect(await read.ConfigureAwait(false));
+                seen++;
+                if(filters!=null && (filters.Matches(d) || filters.Mismatch(d))) return seen;
+            }
+        }
+        return seen;
     }
     public static string Stamp(string path, Replay r) {
         if(!Replay.ValidID(r.sessionName)) throw new InvalidDataException("Invalid ID");
@@ -213,7 +230,12 @@ public static class MatchReader {
         Store(r,result);
         return result;
     }
-    public static async Task<MatchDetails> Read(Replay r,string archive,bool savedOnly,bool deep,CancellationToken token) {
+    public static Task<MatchDetails> Read(Replay r,string archive,bool savedOnly,bool deep,CancellationToken token) {
+        return Read(r,archive,savedOnly,deep,token,ReplayRequests.Shared,Client);
+    }
+    internal static async Task<MatchDetails> Read(Replay r,string archive,bool savedOnly,bool deep,CancellationToken token,
+        ReplayRequests requests,HttpClient client) {
+        token.ThrowIfCancellationRequested();
         if(!Replay.ValidID(r.sessionName)) throw new InvalidDataException("Invalid ID");
         var local=Path.Combine(archive,"Matches",r.sessionName);
         var previous=Cached(r);
@@ -226,23 +248,22 @@ public static class MatchReader {
         string url=Host+"replay/"+r.sessionName+"/";
         var d=previous??new MatchDetails {Duration=r.demoTimeInMs};
         if(previous==null) {
-            d.Inspect(await Get(url+"file/stream.0",token).ConfigureAwait(false));
+            d.Inspect(await Sample(requests,client,url+"file/stream.0",token,false).ConfigureAwait(false));
+            d.Coverage="Opening sample";
             Store(r,d);
         }
         try {
-            var text=Encoding.UTF8.GetString(await Get(url+"event?group=checkpoint",token).ConfigureAwait(false));
+            var text=Encoding.UTF8.GetString(await Sample(requests,client,url+"event?group=checkpoint",token,false).ConfigureAwait(false));
             var checkpoints=new JavaScriptSerializer().Deserialize<ReplayArchive.Points>(text);
             var sorted=checkpoints.events.Where(p=>Replay.ValidID(p.id)).OrderBy(p=>p.time1).ToArray();
             if(sorted.Length>0) {
-                var selected=deep ? sorted : sorted.Skip(sorted.Length-1);
-                foreach(var point in selected) {
-                    token.ThrowIfCancellationRequested();
-                    d.Inspect(await Get(Host+"event/"+point.id,token).ConfigureAwait(false));
-                }
+                var selected=deep ? sorted : new[]{sorted[sorted.Length-1]};
+                await Checkpoints(requests,client,selected,d,token).ConfigureAwait(false);
             }
             d.Coverage=sorted.Length==0?"Opening only":deep?"All checkpoints":"Opening + last checkpoint";
             Store(r,d);
-        } catch(OperationCanceledException) {throw;}
+        } catch(ReplayArchive.SlowDown) {throw;}
+          catch(OperationCanceledException) {throw;}
           catch(Exception) {if(deep) throw;}
         return d;
     }

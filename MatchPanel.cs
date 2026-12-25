@@ -338,25 +338,37 @@ public sealed partial class Browser {
         var batch=rows.Where(r=>Find(r.sessionName)==null || Find(r.sessionName).Coverage=="Opening sample" ||
             (local && Find(r.sessionName).Coverage!="Full recording")).ToList();
         indexButton.Text="Stop indexing";
-        int failed=0, scanned=0;
-        try {
-            foreach(var row in batch) {
-                if(cts.IsCancellationRequested || IsDisposed) break;
-                indexInfo.Text=String.Format("Indexing {0} of {1}    •    {2}    •    {3} unavailable",++scanned,batch.Count,row.friendlyName,failed);
+        int failed=0, next=0, completed=0;
+        bool halted=false;
+        // Both workers take the next row and publish results on the UI thread.
+        // Only the read and decoding run off-thread.
+        Func<Task> worker=async delegate {
+            while(!cts.IsCancellationRequested && !IsDisposed && next<batch.Count && !halted) {
+                var row=batch[next++];
+                indexInfo.Text=String.Format("Indexing    •    {0} of {1} checked    •    {2} unavailable",completed,batch.Count,failed);
                 try {
                     var d=await Task.Run(()=>MatchReader.Read(row,path,local,false,cts.Token));
                     if(!cts.IsCancellationRequested && !IsDisposed) RememberDetails(row,d);
                 } catch(Exception ex) {
-                    if(cts.IsCancellationRequested) break;
+                    if(cts.IsCancellationRequested) return;
                     failed++;
-                    if(ex is IOException || failed>=5) break;
+                    if(ex is IOException || failed>=5) halted=true;
                 }
+                completed++;
             }
+        };
+        try {
+            await Task.WhenAll(worker(),worker());
         } finally {
+            bool canceled=cts.IsCancellationRequested;
             indexing=null;cts.Dispose();
             if(!IsDisposed) {
-                indexButton.Text="Index list";RenderRows();
-                if(failed>0) status.Text=failed+" unavailable. Retry indexing later.";
+                indexButton.Text="Index list";
+                if(canceled) IndexLabel();
+                else {
+                    RenderRows();
+                    if(failed>0) status.Text=failed+" unavailable. Retry indexing later.";
+                }
             }
         }
     }

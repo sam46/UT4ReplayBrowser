@@ -11,6 +11,48 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
+// The list, selected replay and backup filters share two metadata requests.
+// Space starts rather than waiting after every completed transfer.
+internal sealed class ReplayRequests {
+    internal static readonly ReplayRequests Shared=new ReplayRequests();
+    readonly SemaphoreSlim slots=new SemaphoreSlim(2,2);
+    readonly object gate=new object();
+    DateTime nextStart, retryAfter;
+
+    internal async Task<HttpResponseMessage> Get(HttpClient client,string url,CancellationToken token,bool indexing) {
+        if(indexing) await slots.WaitAsync(token).ConfigureAwait(false);
+        try {
+            while(true) {
+                int wait;
+                lock(gate) {
+                    var now=DateTime.UtcNow;
+                    if(retryAfter>now) throw new ReplayArchive.SlowDown(retryAfter-now);
+                    if(!indexing) break;
+                    if(nextStart<=now) {nextStart=now.AddMilliseconds(125);break;}
+                    wait=(int)Math.Ceiling((nextStart-now).TotalMilliseconds);
+                }
+                await Task.Delay(wait,token).ConfigureAwait(false);
+            }
+            var response=await client.GetAsync(url,token).ConfigureAwait(false);
+            if((int)response.StatusCode==429 || (int)response.StatusCode==503) {
+                var retry=response.Headers.RetryAfter;
+                response.Dispose();
+                lock(gate) {
+                    var now=DateTime.UtcNow;
+                    var until=now.AddMinutes(5);
+                    if(retry!=null) {
+                        var requested=retry.Date.HasValue?retry.Date.Value.UtcDateTime:now.Add(retry.Delta??TimeSpan.Zero);
+                        if(requested>until) until=requested;
+                    }
+                    if(until>retryAfter) retryAfter=until;
+                    throw new ReplayArchive.SlowDown(retryAfter-now);
+                }
+            }
+            return response;
+        } finally {if(indexing) slots.Release();}
+    }
+}
+
 // Read-only replay endpoints. Personal listings require an explicit account selection.
 public sealed partial class ReplayArchive {
     internal const string Host = "https://replayserver.azurewebsites.net/";
@@ -22,6 +64,7 @@ public sealed partial class ReplayArchive {
     readonly Action<string> update;
     readonly CancellationToken stop;
     internal HttpClient Transport = Http;
+    internal ReplayRequests Requests=ReplayRequests.Shared;
     internal TimeSpan Interval = TimeSpan.FromMinutes(5);
     internal Func<long> FreeSpace;
     bool continuous;
@@ -73,9 +116,9 @@ public sealed partial class ReplayArchive {
         public State() { Parts = new List<Piece>(); }
     }
     class SpaceException : IOException {}
-    class SlowDown : IOException {
+    internal sealed class SlowDown : IOException {
         public TimeSpan Wait;
-        public SlowDown(TimeSpan wait) { Wait = wait; }
+        public SlowDown(TimeSpan wait):base("Replay service busy. Try later.") { Wait = wait; }
     }
     public ReplayArchive(string folder, Action<string> report, CancellationToken token) {
         root = Path.GetFullPath(folder);
@@ -121,18 +164,8 @@ public sealed partial class ReplayArchive {
         var wait = nextRequest - DateTime.UtcNow;
         if (wait.TotalMilliseconds > 1) await Task.Delay(wait,stop);
         stop.ThrowIfCancellationRequested();
-        var response = await Transport.GetAsync(url,stop);
+        var response = await Requests.Get(Transport,url,stop,false);
         nextRequest = DateTime.UtcNow.AddMilliseconds(350);
-        if ((int)response.StatusCode == 429 || (int)response.StatusCode == 503) {
-            var retryAfter = response.Headers.RetryAfter;
-            var delay = TimeSpan.FromMinutes(5);
-            if (retryAfter != null) {
-                var requested = retryAfter.Delta ?? ((retryAfter.Date ?? DateTimeOffset.UtcNow) - DateTimeOffset.UtcNow);
-                if (requested > delay) delay = requested;
-            }
-            response.Dispose();
-            throw new SlowDown(delay);
-        }
         if (response.StatusCode != HttpStatusCode.OK) {
             int code = (int)response.StatusCode;
             response.Dispose();
@@ -146,7 +179,7 @@ public sealed partial class ReplayArchive {
         if (r.Headers.TryGetValues(name,out values) && Int32.TryParse(values.First(),out v) && v >= 0) return v;
         throw new InvalidDataException("Missing or invalid " + name);
     }
-    static async Task<byte[]> Binary(HttpResponseMessage response) {
+    internal static async Task<byte[]> Binary(HttpResponseMessage response) {
         if (response.Content.Headers.ContentType == null || response.Content.Headers.ContentType.MediaType != "application/octet-stream")
             throw new InvalidDataException("Unexpected replay content type");
         var data = await response.Content.ReadAsByteArrayAsync();
