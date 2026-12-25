@@ -6,6 +6,8 @@ Find matches by player, server or map and save replays before they disappear fro
 
 On Windows, run the downloaded file. Requires .NET Framework 4.8.
 
+The app checks for updates at startup and every 24 hours. When a new version is available, click **Update** in the top bar to install it and restart automatically.
+
 <details>
 <summary>Linux setup on Ubuntu 24.04</summary>
 

@@ -36,6 +36,22 @@ try {
     if ($tabs.TabCount -ne 4 -or $tabs.TabPages[3].Text -ne 'Updates' -or !$check.Enabled -or $install.Enabled) {
         throw 'Unexpected initial update controls'
     }
+    $offer=$type.GetField('headerUpdate',$flags).GetValue($ui)
+    $release=$type.GetField('availableRelease',$flags)
+    $syncUpdates=$type.GetMethod('UpdateReleaseButtons',$flags)
+    $parseRelease=$assembly.GetType('AppRelease').GetMethod('Parse',[Reflection.BindingFlags]'Static, NonPublic')
+    $metadata=@{tag_name='v99.12.0';assets=@(@{name='UT4ReplayBrowser.exe';size=42;digest=('sha256:'+('a'*64))})}|ConvertTo-Json -Depth 4
+    $release.SetValue($ui,$parseRelease.Invoke($null,[object[]]@([string]$metadata)))
+    $syncUpdates.Invoke($ui,$null)
+    if (!$offer.Enabled -or !$install.Enabled -or $offer.Text -notmatch '99\.12\.0' -or
+        $offer.Parent -ne $type.GetField('headerBar',$flags).GetValue($ui) -or $tabs.SelectedIndex -ne 0) {
+        throw 'A newer version should appear in the header without switching tabs'
+    }
+    $release.SetValue($ui,$parseRelease.Invoke($null,[object[]]@('{"tag_name":"v1.0.0"}')))
+    $syncUpdates.Invoke($ui,$null)
+    if ($offer.Enabled -or $install.Enabled -or $offer.Text) {throw 'Offered a downgrade'}
+    $release.SetValue($ui,$null)
+    'Verified global update offer and downgrade suppression.'
     $tabs.SelectedIndex=3
     $tabs.SelectedIndex=0
     $nav=$type.GetField('nav',$flags).GetValue($ui)

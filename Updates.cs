@@ -23,7 +23,7 @@ internal sealed class AppRelease {
     internal static readonly string Package=Platform.Windows?"UT4ReplayBrowser.exe":"UT4ReplayBrowser-linux-x64.tar.gz";
     static readonly Version Build=typeof(AppRelease).Assembly.GetName().Version;
     internal static readonly bool Development=Build.Major==0 && Build.Minor==0 && Build.Build==0;
-    internal static readonly Version Current=Development?new Version(1,5,0):new Version(Build.ToString(3));
+    internal static readonly Version Current=Development?new Version(1,6,0):new Version(Build.ToString(3));
     internal Version Version;
     string digest;
     int size;
@@ -192,9 +192,13 @@ public sealed partial class Browser {
     readonly Label newestBuild=new Label {Text="Not checked"};
     readonly Button checkUpdates=new ActionButton {Text="Check for updates"};
     readonly Button installUpdate=new ActionButton {Text="Update",Enabled=false};
+    readonly ActionButton headerUpdate=new ActionButton {Kind=ActionButton.Style.Primary,Visible=false,Enabled=false};
     readonly CancellationTokenSource updateStop=new CancellationTokenSource();
+    readonly System.Windows.Forms.Timer updateTimer=new System.Windows.Forms.Timer {Interval=60000};
+    CancellationTokenSource installStop;
+    DateTime nextUpdateCheck;
     AppRelease availableRelease;
-    bool restarting;
+    bool restarting,checkingRelease;
     void BuildUpdates() {
         updatesPage.Bounds=tabs.DisplayRectangle;
         var blue=LauncherTheme.Link;
@@ -204,7 +208,7 @@ public sealed partial class Browser {
             control.SetBounds(x,y,w,h);updatesPage.Controls.Add(control);
         };
         place(new Label {Text="Application updates",Font=new Font(Font.FontFamily,18,FontStyle.Bold)},24,20,600,42);
-        place(new Label {Text="Updates come from GitHub Releases. The browser checks only when you ask.",ForeColor=muted},26,66,850,26);
+        place(new Label {Text="The browser checks GitHub at startup and every 24 hours. You choose when to update.",ForeColor=muted},26,66,850,26);
         var panel=new Panel {BackColor=LauncherTheme.Card};
         place(panel,26,112,updatesPage.ClientSize.Width-52,211);
         panel.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
@@ -216,8 +220,13 @@ public sealed partial class Browser {
         add(new Label {Text="Latest release",ForeColor=muted},353,18,240,23);
         newestBuild.Font=bold;
         add(newestBuild,353,44,350,34);
-        checkUpdates.Click+=async delegate {await RunUpdate(false);};
-        installUpdate.Click+=async delegate {await RunUpdate(true);};
+        checkUpdates.Click+=async delegate {await CheckRelease(false);};
+        headerUpdate.Click+=async delegate {await InstallRelease();};
+        installUpdate.Click+=async delegate {
+            if(installStop!=null)installStop.Cancel();
+            else await InstallRelease();
+        };
+        tips.SetToolTip(headerUpdate,"Install this release and restart the browser. Automatic backups will resume if enabled.");
         ((ActionButton)installUpdate).Kind=ActionButton.Style.Primary;
         add(checkUpdates,22,87,196,42);
         add(installUpdate,230,87,132,42);
@@ -234,48 +243,85 @@ public sealed partial class Browser {
         place(data,26,427,updatesPage.ClientSize.Width-52,30);
         data.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
         data.LinkClicked+=delegate {OpenUpdateLink(Platform.Data);};
-        Disposed+=delegate {updateStop.Cancel();updateStop.Dispose();};
+        // A short clock tick catches up after sleep, including while hidden in the tray.
+        updateTimer.Tick+=async delegate {await CheckRelease(true);};
+        Shown+=async delegate {
+            if(offlineTest)return;
+            updateTimer.Start();
+            await CheckRelease(true);
+        };
+        Disposed+=delegate {
+            if(updateStop.IsCancellationRequested)return;
+            updateTimer.Dispose();updateStop.Cancel();updateStop.Dispose();
+        };
     }
     void OpenUpdateLink(string path) {
         try {Process.Start(new ProcessStartInfo {FileName=path,UseShellExecute=true});}
         catch(Exception ex) {updateMessage.Text="Could not open the link. "+ex.Message;}
     }
-    bool ReadyToRestart() {
-        if(playbackWindow!=null)updateMessage.Text="Finish local playback before updating.";
-        else if(manualID!=null || (single && cancellation!=null))updateMessage.Text="Finish the current one-time backup before updating.";
-        else return true;
-        return false;
+    void UpdateReleaseButtons() {
+        bool newer=availableRelease!=null && availableRelease.Newer;
+        bool installing=installStop!=null;
+        bool canInstall=newer && !checkingRelease && !installing;
+        checkUpdates.Enabled=!checkingRelease && !installing;
+        headerUpdate.Enabled=canInstall;
+        headerUpdate.Text=installing?"Updating…":newer?"↑  Update to "+availableRelease.Tag:"";
+        headerUpdate.Visible=newer;
+        installUpdate.Text=installing?"Cancel":"Update";
+        installUpdate.Enabled=installing || canInstall;
     }
-    async Task RunUpdate(bool install) {
-        if(offlineTest || restarting || !checkUpdates.Enabled)return;
+    async Task CheckRelease(bool scheduled) {
+        if(offlineTest || exiting || checkingRelease || installStop!=null || (scheduled && DateTime.UtcNow<nextUpdateCheck))return;
+        checkingRelease=true;
+        UpdateReleaseButtons();
+        if(availableRelease==null)newestBuild.Text="Checking…";
+        updateMessage.Text="Checking GitHub for a stable release…";
+        try {
+            using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(updateStop.Token)) {
+                timeout.CancelAfter(TimeSpan.FromSeconds(20));
+                var latest=await Task.Run(()=>AppRelease.Check(timeout.Token));
+                timeout.Token.ThrowIfCancellationRequested();
+                if(exiting || IsDisposed)return;
+                availableRelease=latest;
+                newestBuild.Text=latest.Tag+(latest.Newer?"  ·  "+latest.DisplaySize:"");
+                updateMessage.Text=latest.Newer?"Choose Update to download, verify and install "+latest.Tag+". The browser will restart automatically.":
+                    "You’re up to date. Last checked "+DateTime.Now.ToString("g")+".";
+            }
+        } catch(Exception ex) {
+            // Leave the most recent successful offer in place if GitHub is temporarily unreachable.
+            if(!exiting && !IsDisposed) {
+                if(availableRelease==null)newestBuild.Text="Check failed";
+                updateMessage.Text="Could not check for updates. "+(ex is OperationCanceledException?"The connection timed out.":ex.Message);
+            }
+        } finally {
+            checkingRelease=false;
+            nextUpdateCheck=DateTime.UtcNow.AddDays(1);
+            if(!exiting && !IsDisposed)UpdateReleaseButtons();
+        }
+    }
+    async Task WaitForPlaybackOrBackup(CancellationToken token) {
+        while(playbackWindow!=null || manualID!=null || (single && cancellation!=null)) {
+            updateMessage.Text="Update ready. The browser will restart when "+(playbackWindow!=null?"local playback":"your backup")+" finishes.";
+            await Task.Delay(500,token);
+        }
+        token.ThrowIfCancellationRequested();
+    }
+    async Task InstallRelease() {
         var release=availableRelease;
-        if(install && (release==null || !release.Newer || !ReadyToRestart()))return;
-        if(install && MessageBox.Show(this,"Install "+release.Tag+" and restart the browser? Automatic backups will resume if enabled.",
-            "Update UT4 Replay Browser",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;
-        checkUpdates.Enabled=installUpdate.Enabled=false;
-        var token=updateStop.Token;
+        if(offlineTest || exiting || checkingRelease || installStop!=null || release==null || !release.Newer)return;
+        installStop=CancellationTokenSource.CreateLinkedTokenSource(updateStop.Token);
+        var token=installStop.Token;
+        tabs.SelectedTab=updatesPage;
+        UpdateReleaseButtons();
         string stage=null;
         bool resumeAuto=false;
         try {
-            if(!install) {
-                availableRelease=null;
-                newestBuild.Text="Checking…";
-                updateMessage.Text="Checking GitHub for a stable release…";
-                var latest=await AppRelease.Check(token);
-                token.ThrowIfCancellationRequested();
-                availableRelease=latest;
-                newestBuild.Text=latest.Tag+(latest.Newer?"  ·  "+latest.DisplaySize:"");
-                updateMessage.Text=latest.Newer?"An update is available. Choose Update to install it and restart the browser.":
-                    "You’re up to date. Checked at "+DateTime.Now.ToShortTimeString()+".";
-                return;
-            }
             string target=AppRelease.Executable();
             updateMessage.Text="Downloading "+release.Tag+" and verifying the checksum…";
             var bytes=await release.Download(token);
-            token.ThrowIfCancellationRequested();
+            await WaitForPlaybackOrBackup(token);
             stage=await Task.Run(()=>release.Stage(bytes,target));
-            token.ThrowIfCancellationRequested();
-            if(!ReadyToRestart())return;
+            await WaitForPlaybackOrBackup(token);
             restarting=true;
             Enabled=false;tray.Visible=false;
             updateMessage.Text="Finishing pending writes and restarting…";
@@ -293,8 +339,7 @@ public sealed partial class Browser {
             Close();
         } catch(Exception ex) {
             if(!IsDisposed && !exiting) {
-                if(!install)newestBuild.Text="Check failed";
-                updateMessage.Text=(install?"Update failed. ":"Could not check for updates. ")+
+                updateMessage.Text=token.IsCancellationRequested?"Update canceled.":"Update failed. "+
                     (ex is OperationCanceledException?"The connection timed out.":ex.Message);
                 if(restarting) {
                     restarting=false;Enabled=true;tray.Visible=Platform.Windows;
@@ -304,10 +349,8 @@ public sealed partial class Browser {
             }
         } finally {
             if(stage!=null)try {File.Delete(stage);}catch(IOException){}catch(UnauthorizedAccessException){}
-            if(!IsDisposed && !exiting) {
-                checkUpdates.Enabled=true;
-                installUpdate.Enabled=availableRelease!=null && availableRelease.Newer;
-            }
+            installStop.Dispose();installStop=null;
+            if(!IsDisposed && !exiting)UpdateReleaseButtons();
         }
     }
 }

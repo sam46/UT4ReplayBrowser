@@ -256,10 +256,11 @@ public sealed partial class Browser {
         var mark=new Label {Text="UT",AutoSize=false,TextAlign=ContentAlignment.MiddleLeft,Font=new Font("Segoe UI",18,FontStyle.Bold)};
         var title=new Label {Text="REPLAY BROWSER",AutoSize=false,TextAlign=ContentAlignment.MiddleLeft,Font=new Font("Segoe UI",11,FontStyle.Bold)};
         var version=new Label {Text="v"+AppRelease.Current,TextAlign=ContentAlignment.MiddleLeft,ForeColor=LauncherTheme.Muted};
-        headerBar.Controls.AddRange(new Control[]{mark,title,version,serviceState});
+        headerBar.Controls.AddRange(new Control[]{mark,title,version,headerUpdate,serviceState});
         mark.SetBounds(15,0,47,HeaderHeight-1);
         title.SetBounds(61,0,150,HeaderHeight-1);
-        version.SetBounds(211,0,116,HeaderHeight-1);
+        version.SetBounds(211,0,TextRenderer.MeasureText(version.Text,Font).Width+6,HeaderHeight-1);
+        headerUpdate.SetBounds(version.Right+12,11,184,36);
         headerBar.Paint+=(s,e)=>{
             using(var pen=new Pen(LauncherTheme.Line)) {
                 e.Graphics.DrawLine(pen,0,HeaderHeight-1,headerBar.Width,HeaderHeight-1);
