@@ -153,6 +153,7 @@ public sealed partial class Browser {
         };
         Resize+=delegate {if (WindowState==FormWindowState.Minimized && tray.Visible) Hide();};
         FormClosing+=delegate(object sender,FormClosingEventArgs e) {
+            if(restarting && !exiting) {e.Cancel=true;return;}
             if(playbackWindow!=null && e.CloseReason==CloseReason.UserClosing) {
                 e.Cancel=true;
                 if(Platform.Windows && !exiting)Hide();

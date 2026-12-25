@@ -312,6 +312,29 @@ sealed class ArchiveTests : HttpMessageHandler {
         }
         Console.WriteLine("Local playback, seeking, isolation, request limits and cleanup passed.");
     }
+    static void TestUpdates(string root) {
+        byte[] bytes=Encoding.ASCII.GetBytes("new app");
+        string hash;
+        using(var sha=System.Security.Cryptography.SHA256.Create())hash=BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","");
+        string json=new JavaScriptSerializer().Serialize(new {tag_name="v99.12.0",
+            assets=new[]{new {name=AppRelease.Package,digest="sha256:"+hash,size=bytes.Length}}});
+        var release=AppRelease.Parse(json);
+        Check(release.Newer && !AppRelease.Parse(json.Replace("99.12.0",AppRelease.Current.ToString())).Newer,"version comparison");
+        Check(!AppRelease.Trusted(new Uri("http://github.com/")) && !AppRelease.Trusted(new Uri("https://github.com.example.com/"))
+            && AppRelease.Trusted(new Uri("https://release-assets.githubusercontent.com/")),"release redirect hosts");
+        release.Verify(bytes);
+        bytes[0]++;
+        try {release.Verify(bytes);throw new Exception("accepted changed bytes");}catch(InvalidDataException){}
+        try {AppRelease.Parse(json.Replace("v99.12.0","v99.12.0-beta"));throw new Exception("accepted unstable version");}catch(InvalidDataException){}
+        var target=Path.Combine(root,"current");var stage=Path.Combine(root,"stage");var backup=Path.Combine(root,"previous");
+        File.WriteAllText(target,"installed");File.WriteAllText(stage,"update");
+        try {AppRelease.Swap(target,stage,backup,delegate{throw new IOException("launch error");});}
+        catch(IOException){}
+        Check(File.ReadAllText(target)=="installed" && File.ReadAllText(stage)=="update" && !File.Exists(backup),"update rollback");
+        AppRelease.Swap(target,stage,backup,delegate{Check(File.ReadAllText(target)=="update","launch replacement");});
+        Check(File.ReadAllText(backup)=="installed" && !File.Exists(stage),"update completed");
+        Console.WriteLine("Update selection, checksum, redirect hosts, installation and launch failure recovery passed.");
+    }
     static void TestMigration(string root) {
         var source=Path.Combine(root,"old");
         var dest=Path.Combine(root,"new");
@@ -336,6 +359,7 @@ sealed class ArchiveTests : HttpMessageHandler {
         Console.WriteLine("One-time settings, cache, favorites and retention migration passed.");
     }
     static async Task Test(string root) {
+        TestUpdates(root);
         TestMigration(root);
         await TestIndexing(root);
         MatchReader.Cache=Path.Combine(root,"details");

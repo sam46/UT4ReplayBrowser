@@ -5,7 +5,13 @@ cd "$(dirname "$0")"
 mkdir -p dist
 sources=(UT4Replays.cs ReplayArchive.cs BackupTab.cs MatchDetails.cs MatchPanel.cs LibraryIndex.cs Retention.cs RetentionTab.cs Platform.cs BackupFilters.cs BackupControls.cs)
 sources+=(BackupPreview.cs NetworkActivity.cs ReplayAvailability.cs)
-sources+=(LocalReplayServer.cs PlaybackProfile.cs LocalPlayback.cs Favorites.cs)
+sources+=(LocalReplayServer.cs PlaybackProfile.cs LocalPlayback.cs Favorites.cs Updates.cs)
+if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+    version="${GITHUB_REF#refs/tags/v}"
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+    printf '[assembly: System.Reflection.AssemblyVersion("%s")]\n' "$version" > dist/ReleaseVersion.cs
+    sources+=(dist/ReleaseVersion.cs)
+fi
 flags=(-optimize+ -codepage:65001 -r:System.Windows.Forms -r:System.Drawing -r:System.Net.Http -r:System.Web.Extensions)
 mcs "${flags[@]}" -target:exe -out:dist/UT4ReplayBrowser.exe "${sources[@]}"
 if [[ "${1:-}" == --test ]]; then

@@ -23,7 +23,7 @@ sudo apt-get install mono-devel libgdiplus ca-certificates-mono xvfb xauth fonts
 bash build-linux.sh --test
 ```
 
-The script creates `dist/UT4ReplayBrowser-linux-x64.tar.gz` with the bundled ELF executable and Mono copyright notice. With `--test`, it extracts the package and opens all three tabs under Xvfb. Omit `--test` to build only.
+The script creates `dist/UT4ReplayBrowser-linux-x64.tar.gz` with the bundled ELF executable and Mono copyright notice. With `--test`, it extracts the package and opens all four tabs under Xvfb. Omit `--test` to build only.
 
 ## Test coverage
 
@@ -52,6 +52,7 @@ The offline suite checks the HTTP protocol, seeking, profile restoration, listen
 | Area | Files |
 | --- | --- |
 | HTTP transfer tracking and the tab-bar indicator | [NetworkActivity.cs](NetworkActivity.cs) |
+| Version checks, verified downloads and restart | [Updates.cs](Updates.cs) |
 | Local archive indicators and cloud header checks | [ReplayAvailability.cs](ReplayAvailability.cs) |
 | Match bookmarks and the Favorites view | [Favorites.cs](Favorites.cs) |
 | Playback dialog, isolated game launch and local HTTP service | [LocalPlayback.cs](LocalPlayback.cs), [PlaybackProfile.cs](PlaybackProfile.cs), [LocalReplayServer.cs](LocalReplayServer.cs) |
@@ -74,3 +75,5 @@ git push origin v1.4.0
 ```
 
 Only a version tag push triggers publication. Both build jobs must pass before the workflow publishes `UT4ReplayBrowser.exe`, `UT4ReplayBrowser-linux-x64.tar.gz` and `SHA256SUMS.txt`. An already published release stays unchanged.
+
+The build scripts embed the release tag as the assembly version. To test a version locally, run `.\Build.ps1 -Version 1.5.0 -Test` or `GITHUB_REF=refs/tags/v1.5.0 bash build-linux.sh --test`. Update the development baseline in `Updates.cs` when starting a new version. The updater compares numeric versions and requires the exact platform asset and SHA-256 digest from the public GitHub Releases API. The digest detects a damaged download. It does not authenticate the publisher independently of GitHub.

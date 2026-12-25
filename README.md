@@ -9,7 +9,7 @@ Find, search and back up Unreal Tournament 4 replays for build 3525360. You can 
 ### Windows
 
 1. Download [latest UT4ReplayBrowser.exe](https://github.com/sam46/UT4ReplayBrowser/releases/latest/download/UT4ReplayBrowser.exe) from the GitHub [Releases](https://github.com/sam46/UT4ReplayBrowser/releases) tab.
-2. Save it in a folder you can write to, then run it. No installer is needed.
+2. Run it from a folder you can write to so the app can install updates. No installer is needed.
 
 Requires .NET Framework 4.8.
 
@@ -25,6 +25,12 @@ tar -xzf UT4ReplayBrowser-linux-x64.tar.gz
 ```
 
 Both builds are unsigned. [SHA-256 checksums](https://github.com/sam46/UT4ReplayBrowser/releases/latest/download/SHA256SUMS.txt) · [All releases](https://github.com/sam46/UT4ReplayBrowser/releases) · [Developer guide](DEVELOPMENT.md)
+
+### Updates and app data
+
+Open **Updates** and click **Check for updates**. If a newer release is available, choose **Update** to download it, verify its SHA-256 checksum and restart the browser.
+
+Settings, favorites and replay indexes live in `%LOCALAPPDATA%\UT4ReplayBrowser` on Windows and usually `~/.local/share/UT4ReplayBrowser` on Linux. On Windows, run the new version beside the old settings once to import them. The original files stay in place. Your replay archive stays in the folder you selected.
 
 ### Play a backup
 

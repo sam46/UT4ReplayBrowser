@@ -30,6 +30,15 @@ try {
     $type = $ui.GetType()
     $type.GetField('resume',$flags).SetValue($ui,$false)
     $type.GetField('offlineTest',$flags).SetValue($ui,$true)
+    $tabs=$type.GetField('tabs',$flags).GetValue($ui)
+    $check=$type.GetField('checkUpdates',$flags).GetValue($ui)
+    $install=$type.GetField('installUpdate',$flags).GetValue($ui)
+    if ($tabs.TabCount -ne 4 -or $tabs.TabPages[3].Text -ne 'Updates' -or !$check.Enabled -or $install.Enabled) {
+        throw 'Unexpected initial update controls'
+    }
+    $tabs.SelectedIndex=3
+    $tabs.SelectedIndex=0
+    if ($type.GetField('clearRule',$flags).GetValue($ui).Visible) {throw 'Unexpected rule shortcut'}
     $appData=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'UT4ReplayBrowser'
     if ($type.GetField('settings',$flags).GetValue($ui) -ne (Join-Path $appData 'replay-list.cache.archive-settings')) {
         throw 'Preferences must use per-user application data'

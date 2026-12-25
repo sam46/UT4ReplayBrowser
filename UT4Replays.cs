@@ -88,6 +88,7 @@ public sealed partial class Browser : Form {
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        AppRelease.WaitForRestart(args);
         try {Platform.PrepareData();}
         catch(Exception ex) {
             MessageBox.Show("Could not prepare your replay browser settings. Your previous files are unchanged.\r\n\r\n"+ex.Message,
@@ -96,10 +97,11 @@ public sealed partial class Browser : Form {
         }
         using (var browser = new Browser()) {
             if(args.Length==1 && args[0]=="--smoke-test") {
+                if(!Platform.Windows && !File.Exists(AppRelease.Executable()))throw new IOException("Bundled executable unavailable.");
                 browser.offlineTest=true;browser.resume=false;
                 browser.archive=Path.Combine(Platform.Data,"empty-smoke-archive");
                 browser.Show();
-                for(int i=0;i<3;i++) {
+                for(int i=0;i<browser.tabs.TabCount;i++) {
                     browser.tabs.SelectedIndex=i;
                     Application.DoEvents();
                     if(!browser.tabs.SelectedTab.Visible) throw new InvalidOperationException("Tab did not open");
@@ -123,9 +125,9 @@ public sealed partial class Browser : Form {
         ForeColor = Color.FromArgb(24,38,60);
         ClientSize = new Size(900,650);
         MinimumSize = new Size(830,675);
-        browsePage.BackColor = backupPage.BackColor = BackColor;
+        browsePage.BackColor = backupPage.BackColor = updatesPage.BackColor = BackColor;
         retentionPage.BackColor=BackColor;
-        tabs.TabPages.AddRange(new[] { browsePage, backupPage, retentionPage });
+        tabs.TabPages.AddRange(new[] { browsePage, backupPage, retentionPage, updatesPage });
         Controls.Add(tabs);
         tabs.CreateControl();
         backupPage.Bounds = browsePage.Bounds = tabs.DisplayRectangle;
@@ -136,6 +138,7 @@ public sealed partial class Browser : Form {
         BuildBrowser();
         retentionPage.Bounds=tabs.DisplayRectangle;
         BuildRetention();
+        BuildUpdates();
         SetupNetwork();
         Disposed+=delegate { if(library!=null) library.Dispose(); };
         Shown += async delegate {
