@@ -53,6 +53,7 @@ The offline suite checks the HTTP protocol, seeking, profile restoration, listen
 | --- | --- |
 | HTTP transfer tracking and the tab-bar indicator | [NetworkActivity.cs](NetworkActivity.cs) |
 | Local archive indicators and cloud header checks | [ReplayAvailability.cs](ReplayAvailability.cs) |
+| Match bookmarks and the Favorites view | [Favorites.cs](Favorites.cs) |
 | Playback dialog, isolated game launch and local HTTP service | [LocalPlayback.cs](LocalPlayback.cs), [PlaybackProfile.cs](PlaybackProfile.cs), [LocalReplayServer.cs](LocalReplayServer.cs) |
 | Windows Forms browser and platform paths | [UT4Replays.cs](UT4Replays.cs), [Platform.cs](Platform.cs) |
 | Replay parsing, match details and local indexing | [MatchDetails.cs](MatchDetails.cs), [MatchPanel.cs](MatchPanel.cs), [LibraryIndex.cs](LibraryIndex.cs) |

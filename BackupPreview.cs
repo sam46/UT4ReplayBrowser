@@ -64,6 +64,7 @@ public sealed partial class Browser {
         Disposed+=delegate {StopPreviewCheck();};
     }
     void PreviewFeed(List<Replay> feed,string id,DateTime when) {
+        FinishFavorites(feed);
         var snapshot=new ListingSnapshot {Rows=feed,Time=when,Account=id==null?null:BackupFilters.AccountKey(id)};
         if(id==null) {publicFeed=snapshot;PublicListingChanged();}else personalFeed=snapshot;
         if(PreviewSource()==snapshot && tabs.SelectedTab==backupPage) LoadBackupPreview();

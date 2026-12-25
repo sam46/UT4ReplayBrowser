@@ -24,11 +24,14 @@ if ([Replay]::Parse($invalid).Count -ne ($rows.Count - 1)) {throw 'Expected malf
 $bad = $json.Replace($rows[0].sessionName, $rows[1].sessionName)
 if ([Replay]::Parse($bad).Count -ne ($rows.Count - 1)) {throw 'Duplicate ID accepted'}
 $ui = New-Object Browser
+$testStars=Join-Path ([IO.Path]::GetTempPath()) ('ut4-favorites-'+[Guid]::NewGuid().ToString('N')+'.json')
 try {
     $flags = [Reflection.BindingFlags]'Instance, NonPublic'
     $type = $ui.GetType()
     $type.GetField('resume',$flags).SetValue($ui,$false)
     $type.GetField('offlineTest',$flags).SetValue($ui,$true)
+    $store=$assembly.GetType('Favorites').GetConstructor($flags,$null,[type[]]@([string]),$null).Invoke([object[]]@([string]$testStars))
+    $type.GetField('favorites',$flags).SetValue($ui,$store)
     $type.GetField('rows',$flags).SetValue($ui,$rows)
     $render = $type.GetMethod('RenderRows',$flags)
     $render.Invoke($ui,$null)
@@ -47,6 +50,29 @@ try {
     $search.Text = ''
     $filter.SelectedIndex = 0
     "Passed search, invalid IDs, duplicates and status filters, $countDone finished and $countLive live"
+    if($countDone -ge 2) {
+        $null=$list.Handle
+        $entry=$list.Items[1]
+        $entry.Selected=$true
+        $star=$type.GetMethod('ToggleFavorite',$flags)
+        $view=$type.GetMethod('ToggleFavorites',$flags)
+        $selected=$entry.Tag
+        $star.Invoke($ui,[object[]]@($selected))
+        if ($entry.SubItems[7].Text -ne [string][char]0x2605) {throw 'Favorite row marker missing'}
+        $search.Text=$selected.sessionName
+        $view.Invoke($ui,$null)
+        if($list.Items.Count -ne 1 -or $list.Items[0].Name -ne $selected.sessionName) {throw 'Favorites list incorrect'}
+        $list.Items[0].Selected=$true
+        $star.Invoke($ui,[object[]]@($selected))
+        if($list.Items.Count -ne 0){throw 'Removed favorite still visible'}
+        $view.Invoke($ui,$null)
+        $title=$type.GetField('matchTitle',$flags).GetValue($ui)
+        if($search.Text -ne $selected.sessionName -or $list.SelectedItems.Count -ne 1 -or $title.Text -ne $selected.friendlyName) {
+            throw 'Favorites did not restore filter, selection and details'
+        }
+        $search.Clear()
+        'Verified star toggle, favorites view, removal and restored search and match details.'
+    }
     if ($env:UT4_TEST_LIBRARY -eq '1') {
         $ui.ShowInTaskbar=$false
         $ui.Opacity=0
@@ -147,4 +173,7 @@ try {
         'Verified both tabs, four tray icons, hide and restore'
         $bitmap.Dispose()
     }
-} finally { $ui.Dispose() }
+} finally {
+    $ui.Dispose()
+    if(Test-Path -LiteralPath $testStars){[IO.File]::Delete($testStars)}
+}

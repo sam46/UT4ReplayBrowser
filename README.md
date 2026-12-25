@@ -34,6 +34,8 @@ On Windows, leave UT4 in front while it starts. On Linux, or if automatic playba
 
 ### Replay status legend
 
+Click a star or press **Ctrl+D** in the match list to bookmark a replay. **Favorites** keeps those entries across restarts. Stars don’t download recordings or override retention.
+
 **On disk** shows whether the selected backup folder contains the match. **Saved matches** lists local copies and shows their **Cloud** status.
 
 | Cloud status | Meaning |

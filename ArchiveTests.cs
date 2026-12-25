@@ -177,6 +177,33 @@ sealed class ArchiveTests : HttpMessageHandler {
         }
         Console.WriteLine("Cloud header checks passed for available, missing, malformed, denied and busy responses.");
     }
+    static void TestFavorites(string root) {
+        string file=Path.Combine(root,"favorites.json");
+        var fixture=new ArchiveTests();
+        var first=new Favorites(file);
+        first.Load();
+        Check(first.Count==0,"favorites should start empty");
+        first.Set(fixture.Row(A,true),true);
+        first.Set(fixture.Row(A,true),true);
+        var second=new Favorites(file);
+        second.Load();
+        Check(second.Count==1 && second.Contains(A.ToUpperInvariant()) && second.Rows()[0].bIsLive,"favorite after restart");
+        second.Set(fixture.Row(B,false),true);
+        Check(first.Finish(new[]{fixture.Row(A,false)}) && first.Count==2,"live favorite completion or lost concurrent change");
+        Check(!first.Finish(new[]{fixture.Row(A,true)}),"stale live snapshot");
+        first.Set(fixture.Row(B,false),false);
+        second.Load();
+        Check(second.Count==1 && !second.Rows()[0].bIsLive && second.Rows()[0].Command()=="demoplay "+A,"removal or replay metadata");
+        second.Set(fixture.Row(A,false),false);
+        second.Load();
+        Check(second.Count==0,"remove final favorite");
+        const string damaged="{\"replays\":[{}]}";
+        File.WriteAllText(file,damaged);
+        try {second.Set(fixture.Row(A,false),true);throw new Exception("overwrote broken favorites");}
+        catch(InvalidDataException) {}
+        Check(File.ReadAllText(file)==damaged && second.Count==0,"failed edit must preserve favorites");
+        Console.WriteLine("Favorites persistence, live completion, deduplication, removal and corrupt file protection passed.");
+    }
     static async Task TestPlayback(string root) {
         string url;
         var profileRoot=Path.Combine(root,"game");
@@ -242,6 +269,7 @@ sealed class ArchiveTests : HttpMessageHandler {
         await TestNetwork();
         await TestCloud();
         TestRoster();
+        TestFavorites(root);
         var server=new ArchiveTests();
         var worker=Worker(root,server,CancellationToken.None);
         await worker.Run(null,true);

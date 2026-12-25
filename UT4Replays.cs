@@ -33,8 +33,11 @@ public sealed class Replay {
         if (!ValidID(sessionName)) throw new InvalidDataException("Invalid replay ID.");
         return "demoplay " + sessionName;
     }
-    public static List<Replay> Parse(string json) {
-        var data = new JavaScriptSerializer().Deserialize<ReplayList>(json);
+    public static List<Replay> Parse(string json) {return Parse(json,false);}
+    internal static List<Replay> Parse(string json,bool favorites) {
+        var serializer=new JavaScriptSerializer();
+        if(favorites)serializer.MaxJsonLength=Int32.MaxValue;
+        var data = serializer.Deserialize<ReplayList>(json);
         if (data == null || data.replays == null) throw new InvalidDataException("Unexpected replay list.");
         var rows = new List<Replay>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -49,6 +52,7 @@ public sealed class Replay {
             if (row.friendlyName.Length == 0) row.friendlyName = "(untitled)";
             rows.Add(row);
         }
+        if(favorites && rows.Count!=data.replays.Count)throw new InvalidDataException("Invalid entries in favorites.json. The file was left unchanged.");
         if (rows.Count == 0 && data.replays.Count > 0) throw new InvalidDataException("No compatible replay records.");
         return rows.OrderByDescending(r => r.LocalTime).ToList();
     }
@@ -175,7 +179,7 @@ public sealed partial class Browser : Form {
     async Task MyMatches() {
         string id=LocalAccount();
         if(id==null) {status.Text="No single UT4 account found. Use the public list instead.";return;}
-        if (MessageBox.Show(this, "Send the UT4 account ID from your Saved\\Cloud folder to replayserver.azurewebsites.net to filter matches? Personal results stay in memory only.",
+        if (MessageBox.Show(this, "Send the UT4 account ID from your Saved\\Cloud folder to replayserver.azurewebsites.net to filter matches? The list stays in memory. Individual favorites are saved locally.",
             "My replays", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
             await RefreshList(id);
     }
@@ -192,6 +196,7 @@ public sealed partial class Browser : Form {
                 status.Text = "Server returned no matches. Keeping the current list.";
                 return;
             }
+            if(showingFavorites)LeaveFavorites();
             rows = next;
             if (showingSaved) {
                 if(cloudScan!=null) cloudScan.Cancel();

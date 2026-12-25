@@ -37,8 +37,10 @@ public sealed partial class Browser {
         hostFilter.Items.Add("All servers");hostFilter.SelectedIndex=0;
         hint.Text=PlayHint;
         copy.BackColor=Color.FromArgb(24,77,153);copy.ForeColor=Color.White;copy.FlatStyle=FlatStyle.Flat;
-        Place(title,20,10,255,44,l|t);
-        Place(count,270,15,w-765,36,l|r|t);
+        Place(title,20,10,190,44,l|t);
+        count.AutoEllipsis=true;
+        Place(count,214,15,w-844,36,l|r|t);
+        Place(favoritesButton,w-616,14,126,36,r|t);
         Place(saved,w-480,14,150,36,r|t);
         Place(recent,w-322,14,150,36,r|t);
         Place(mine,w-164,14,144,36,r|t);
@@ -73,7 +75,8 @@ public sealed partial class Browser {
         Action<Control,int,int,int,int,AnchorStyles> put=(c,x,y,width,height,anc)=>{
             c.SetBounds(x,y,width,height); c.Anchor=anc; panel.Controls.Add(c);
         };
-        put(matchTitle,14,10,280,36,l|t);
+        put(matchTitle,14,10,234,36,l|t);
+        put(favoriteAction,253,7,44,42,l|t);
         put(matchHost,16,48,278,26,l|t);
         put(matchMode,16,74,278,25,l|t);
         put(new Label{BackColor=Color.FromArgb(210,220,233)},15,107,278,1,l|t);
@@ -100,16 +103,18 @@ public sealed partial class Browser {
         list.Columns.Add("Players",72,HorizontalAlignment.Center);
         list.Columns.Add("Length",70,HorizontalAlignment.Right);
         list.Columns.Add("On disk",91,HorizontalAlignment.Center).DisplayIndex=2;
+        list.Columns.Add("★",36,HorizontalAlignment.Center).DisplayIndex=0;
+        BuildFavorites();
         Action resize=delegate {
-            if(list.Columns.Count!=7) return;
+            if(list.Columns.Count!=8) return;
             int width=list.ClientSize.Width;
             bool compact=width<770;
-            list.Columns[0].Width=compact?112:128;
-            list.Columns[2].Width=compact?102:132;
-            list.Columns[3].Width=compact?86:116;
-            list.Columns[4].Width=compact?61:72;
-            list.Columns[5].Width=compact?62:70;
-            list.Columns[6].Width=compact?84:95;
+            list.Columns[0].Width=compact?108:128;
+            list.Columns[2].Width=compact?95:132;
+            list.Columns[3].Width=compact?81:116;
+            list.Columns[4].Width=compact?59:72;
+            list.Columns[5].Width=compact?55:70;
+            list.Columns[6].Width=compact?76:95;
             list.Columns[1].Width=Math.Max(94,width-22-list.Columns.Cast<ColumnHeader>().Where(c=>c.Index!=1).Sum(c=>c.Width));
         };
         resize();
@@ -119,7 +124,10 @@ public sealed partial class Browser {
         filter.SelectedIndexChanged+=delegate {RenderRows();};
         hostFilter.SelectedIndexChanged+=delegate {if(!drawing) RenderRows();};
         list.SelectedIndexChanged+=delegate {if(!drawing) SelectMatch();};
-        list.ItemActivate+=delegate {if(showingSaved)PlayLocal();else CopySelection();};
+        list.ItemActivate+=delegate {
+            if(starClick)return;
+            if(showingSaved || (showingFavorites && IsSaved(CurrentReplay())))PlayLocal();else CopySelection();
+        };
         copy.Click+=delegate {CopySelection();};
         disconnect.Click+=delegate {if(showingSaved) CheckCloud(true);else CopyText("disconnect");};
         recent.Click+=async delegate {await RefreshList(null);};
@@ -161,13 +169,17 @@ public sealed partial class Browser {
             hostFilter.Items.Add(host);
     }
     void IndexLabel() {
-        if(showingSaved)
+        if(showingFavorites && indexing==null)
+            indexInfo.Text=favorites.Count==0?"No favorites yet. Click the star beside a match to add it here.":
+                "All starred matches    •    Play local copies or back up available matches.";
+        else if(showingSaved)
             indexInfo.Text=LibraryStatus()+"    •    All matches here are saved locally.";
         else if(indexing==null)
             indexInfo.Text=details.Count+" of "+rows.Count+" indexed    •    Search by map, player, server or mode. Select a match for details.";
     }
     void ShowMatch(Replay row,MatchDetails d) {
         people.Items.Clear();
+        ShowStar(row);
         matchTitle.Text=row==null?"Match details":row.friendlyName;
         tips.SetToolTip(matchTitle,matchTitle.Text);
         matchHost.Text=d==null?"":d.Host.Length>0?d.Host:"Server unknown";
@@ -277,16 +289,21 @@ public sealed partial class Browser {
             case 3:return d==null?"":d.Mode;
             case 4:return d==null?-1:d.Players.Count;
             case 6:return Availability(r.sessionName);
+            case StarColumn:return favorites.Contains(r.sessionName);
             default:return r.demoTimeInMs;
         }
     }
-    void RenderRows() {
+    void RenderRows() {DrawMatchRows(null);}
+    void DrawMatchRows(string restoreHost) {
         if(drawing) return;
         drawing=true;
         string old=selectedID;
         list.BeginUpdate();
         try {
-            if(detailRows!=rows) {ResetIndex(); selectedID=null;}
+            if(detailRows!=rows) {
+                ResetIndex();selectedID=null;
+                if(restoreHost!=null && hostFilter.Items.Contains(restoreHost))hostFilter.SelectedItem=restoreHost;
+            }
             list.Columns[6].Text=showingSaved?"Cloud":"On disk";
             string[] terms=search.Text.Split(new[]{' ','\t'},StringSplitOptions.RemoveEmptyEntries);
             list.Items.Clear();
@@ -302,8 +319,9 @@ public sealed partial class Browser {
                    r.sessionName.IndexOf(term,StringComparison.OrdinalIgnoreCase)<0 && (d==null || !d.Contains(term)))) continue;
                 var duration=TimeSpan.FromMilliseconds(r.demoTimeInMs);
                 var item=new ListViewItem(new[]{r.LocalTime.ToString("MMM d  HH:mm:ss"),r.friendlyName,"—","—","—",
-                    r.bIsLive?"LIVE":((int)duration.TotalMinutes)+":"+duration.Seconds.ToString("00"),""}) {Tag=r,Name=r.sessionName};
+                    r.bIsLive?"LIVE":((int)duration.TotalMinutes)+":"+duration.Seconds.ToString("00"),"",""}) {Tag=r,Name=r.sessionName};
                 if(d==null) PaintAvailability(item);else UpdateRow(item,d);
+                PaintStar(item);
                 if(list.Items.Count%2==1) foreach(ListViewItem.ListViewSubItem cell in item.SubItems) cell.BackColor=Color.FromArgb(237,243,251);
                 list.Items.Add(item);
                 if(r.sessionName==old)item.Selected=true;
@@ -316,5 +334,7 @@ public sealed partial class Browser {
             list.Items[0].Selected=true;
         SelectMatch();
         AvailabilityActions();
+        if(showingFavorites)hint.Text=favorites.Count==0?"Use Back to list and click ☆ to favorite a match.":
+            list.Items.Count==0?"No favorites match these filters.":"Double-click a local favorite to play it or an online favorite to copy its command.";
     }
 }

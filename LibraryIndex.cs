@@ -169,6 +169,7 @@ public sealed partial class Browser {
             localRows.Insert(i<0?localRows.Count:i,row);
         }
         foreach(var item in batch.Indexed) localDetails[item.Key]=item.Value;
+        if(batch.Catalog!=null || batch.Added.Count>0)FinishFavorites(localRows);
         foreach(var change in batch.Notes) retentionNotes[change.Key]=change.Value;
         foreach(string id in batch.Removed) {
             savedIDs.Remove(id);
@@ -231,6 +232,7 @@ public sealed partial class Browser {
         } finally {playerFilter.EndUpdate();}
     }
     void ReadArchive() {
+        if(showingFavorites)LeaveFavorites();
         refreshRequest++; recent.Enabled=mine.Enabled=true;
         CancelReads();
         showingSaved=true;rows=localRows;source="Saved matches";
