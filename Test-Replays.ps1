@@ -30,8 +30,9 @@ try {
     $type = $ui.GetType()
     $type.GetField('resume',$flags).SetValue($ui,$false)
     $type.GetField('offlineTest',$flags).SetValue($ui,$true)
-    if ($type.GetField('settings',$flags).GetValue($ui) -ne (Join-Path $PSScriptRoot 'replay-list.cache.archive-settings')) {
-        throw 'Preferences must be loaded beside the replay browser'
+    $appData=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'UT4ReplayBrowser'
+    if ($type.GetField('settings',$flags).GetValue($ui) -ne (Join-Path $appData 'replay-list.cache.archive-settings')) {
+        throw 'Preferences must use per-user application data'
     }
     $store=$assembly.GetType('Favorites').GetConstructor($flags,$null,[type[]]@([string]),$null).Invoke([object[]]@([string]$testStars))
     $type.GetField('favorites',$flags).SetValue($ui,$store)
@@ -146,7 +147,7 @@ try {
         if (!@($preview.Items | Where-Object {$_.Text -eq 'Keep'}).Count) {throw 'Missing retention preview'}
         $type.GetMethod('SearchWithRule',$flags).Invoke($ui,@($true))
         if ($tabs.SelectedIndex -ne 0 -or $list.Items.Count -lt 1) {throw 'Reusing a rule for search failed'}
-        $button=$type.GetField('ruleButton',$flags).GetValue($ui)
+        $button=$type.GetField('clearRule',$flags).GetValue($ui)
         $button.PerformClick()
         if ($type.GetField('searchRule',$flags).GetValue($ui)) {throw 'Search rule stayed active'}
         "Verified hidden indexing of $($local.Count) matches, view switching, offline search, retention preview and rule reuse."

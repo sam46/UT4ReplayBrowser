@@ -88,7 +88,12 @@ public sealed partial class Browser : Form {
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Directory.CreateDirectory(Platform.Data);
+        try {Platform.PrepareData();}
+        catch(Exception ex) {
+            MessageBox.Show("Could not prepare your replay browser settings. Your previous files are unchanged.\r\n\r\n"+ex.Message,
+                "UT4 Replay Browser",MessageBoxButtons.OK,MessageBoxIcon.Error);
+            return;
+        }
         using (var browser = new Browser()) {
             if(args.Length==1 && args[0]=="--smoke-test") {
                 browser.offlineTest=true;browser.resume=false;

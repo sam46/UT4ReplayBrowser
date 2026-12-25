@@ -66,7 +66,7 @@ public sealed partial class Browser {
     readonly NamePicker serverNames=new NamePicker("Servers"),playerNames=new NamePicker("Players");
     readonly ComboBox logic=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList};
     readonly ComboBox grace=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList};
-    readonly Button ruleButton=new Button {Text="Player / server rules…"};
+    readonly Button clearRule=new Button {Text="Clear active rule  ×",Visible=false};
     readonly Button applyRule=new Button {Text="Enable retention"};
     readonly Button disableRule=new Button {Text="Disable retention"};
     readonly Label ruleState=new Label {AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
@@ -123,7 +123,6 @@ public sealed partial class Browser {
         applyRule.Click+=delegate {SavePolicy(true);};disableRule.Click+=delegate {SavePolicy(false);};
         tabs.SelectedIndexChanged+=delegate {if(tabs.SelectedTab==retentionPage) RefreshPreview();};
         tips.SetToolTip(logic,"If only one list has selections, that list decides.");
-        tips.SetToolTip(ruleButton,"Choose several players or servers. Search works with retention disabled.");
     }
     MatchRule Draft() {
         return new MatchRule {Players=playerNames.Names,Servers=serverNames.Names,RequireBoth=logic.SelectedIndex==1,
@@ -175,8 +174,9 @@ public sealed partial class Browser {
     }
     void SetSearchRule(MatchRule rule) {
         searchRule=rule==null || rule.Empty?null:rule;
-        ruleButton.Text=searchRule==null?"Player / server rules…":"Clear active rule  ×";
-        tips.SetToolTip(ruleButton,searchRule==null?"Choose players and servers.":searchRule.Summary());
+        clearRule.Visible=searchRule!=null;
+        indexInfo.Width=(searchRule==null?clearRule.Right:clearRule.Left)-indexInfo.Left-10;
+        tips.SetToolTip(clearRule,searchRule==null?"":searchRule.Summary());
     }
     void SearchWithRule(bool savedOnly) {
         if(savedOnly && !showingSaved)ReadArchive();

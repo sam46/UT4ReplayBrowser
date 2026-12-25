@@ -312,7 +312,31 @@ sealed class ArchiveTests : HttpMessageHandler {
         }
         Console.WriteLine("Local playback, seeking, isolation, request limits and cleanup passed.");
     }
+    static void TestMigration(string root) {
+        var source=Path.Combine(root,"old");
+        var dest=Path.Combine(root,"new");
+        string policy=Path.Combine(".replay-retention",A.Substring(0,24));
+        string[] names={"favorites.json","local-player.path","replay-list.cache.archive-settings","replay-list.cache.json",
+            Path.Combine(".replay-details",A+".json"),Path.Combine(policy,"policy.json"),Path.Combine(policy,B,A+".txt")};
+        foreach(string name in names) {
+            var file=Path.Combine(source,name);
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            File.WriteAllText(file,name);
+        }
+        Directory.CreateDirectory(Path.Combine(source,"Matches"));
+        File.WriteAllText(Path.Combine(source,".replay-details","other.json"),"unrelated");
+        Platform.ImportLegacy(source,dest);
+        foreach(string name in names)
+            Check(File.ReadAllText(Path.Combine(dest,name))==name && File.Exists(Path.Combine(source,name)),"import "+name);
+        Check(!Directory.Exists(Path.Combine(dest,"Matches")) && !File.Exists(Path.Combine(dest,".replay-details","other.json")),"import scope");
+        File.Delete(Path.Combine(dest,policy,"policy.json"));
+        File.WriteAllText(Path.Combine(dest,"favorites.json"),"updated");
+        Platform.ImportLegacy(source,dest);
+        Check(!File.Exists(Path.Combine(dest,policy,"policy.json")) && File.ReadAllText(Path.Combine(dest,"favorites.json"))=="updated","stale import");
+        Console.WriteLine("One-time settings, cache, favorites and retention migration passed.");
+    }
     static async Task Test(string root) {
+        TestMigration(root);
         await TestIndexing(root);
         MatchReader.Cache=Path.Combine(root,"details");
         await TestNetwork();

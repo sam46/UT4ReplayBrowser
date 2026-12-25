@@ -132,17 +132,14 @@ public sealed partial class Browser {
         Place(playerFilter,w-323,67,303,28,r|t);
         tips.SetToolTip(playerFilter,"Pick a player or type the start of their name to filter the local archive.");
         playerFilter.SelectedIndexChanged+=delegate {if(!drawing && showingSaved) RenderRows();};
-        Place(indexInfo,21,103,w-366,28,l|r|t);
+        Place(indexInfo,21,103,w-176,28,l|r|t);
         var legend=new LinkLabel {Text="Status legend",TextAlign=ContentAlignment.MiddleCenter,LinkColor=Color.FromArgb(24,77,153)};
-        Place(legend,w-340,103,120,28,r|t);
+        Place(legend,w-140,103,120,28,r|t);
         legend.LinkClicked+=delegate {
             using(var dialog=StatusLegend()) dialog.ShowDialog(this);
         };
-        Place(ruleButton,w-214,101,194,32,r|t);
-        ruleButton.Click+=delegate {
-            if(searchRule==null) tabs.SelectedTab=retentionPage;
-            else {SetSearchRule(null);RenderRows();}
-        };
+        Place(clearRule,w-326,101,180,32,r|t);
+        clearRule.Click+=delegate {SetSearchRule(null);RenderRows();};
         Place(list,20,140,grid,h-248,t|b|l|r);
         Place(hint,20,h-103,grid,42,l|b|r);
         Place(status,20,h-56,grid-364,42,l|b|r);

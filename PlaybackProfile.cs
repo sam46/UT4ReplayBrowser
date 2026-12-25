@@ -39,11 +39,11 @@ internal sealed class PlaybackProfile : IDisposable {
         using(var stream=File.OpenRead(file))
         using(var md5=MD5.Create())return BitConverter.ToString(md5.ComputeHash(stream)).Replace("-","");
     }
-    static void CheckPath(string path) {
+    internal static void CheckPath(string path) {
         if((File.Exists(path) || Directory.Exists(path)) && (File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0) {
             // OneDrive directories may carry a cloud reparse tag. Only reject
             // actual links in the browser's profile via the Windows tag check.
-            if(!Platform.Windows || IsLink(path))throw new IOException("Playback profile contains a link: "+path);
+            if(!Platform.Windows || IsLink(path))throw new IOException("Unexpected link in browser data at "+path);
         }
     }
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
