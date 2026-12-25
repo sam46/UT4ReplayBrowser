@@ -69,14 +69,19 @@ public sealed partial class Browser : Form {
     readonly Label count = new Label { TextAlign = ContentAlignment.MiddleLeft };
     readonly Label status = new Label { TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
     readonly Button copy = new Button { Text = "Copy play command", Enabled = false };
-    readonly Button recent = new Button { Text = "Refresh recent" };
-    readonly Button mine = new Button { Text = "My replays…" };
-    readonly Button saved = new Button { Text = "Saved matches" };
+    readonly Button recent = new Button { Text = "Refresh public" };
+    readonly RadioButton publicMatches = new RadioButton();
+    readonly RadioButton saved = new RadioButton();
+    readonly RadioButton mine = new RadioButton();
     readonly Label hint = new Label { TextAlign = ContentAlignment.MiddleLeft };
     const string PlayHint = "Select a match, copy the command, then press ~ in UT4, paste and press Enter.";
-    bool showingSaved;
+    enum ReplayView { Public, Saved, Favorites, Mine }
+    ReplayView currentView, beforeFavorites;
+    bool showingSaved {get{return currentView==ReplayView.Saved;}}
+    bool showingFavorites {get{return currentView==ReplayView.Favorites;}}
+    bool requestingMine;
+    int refreshRequest;
     List<Replay> rows = new List<Replay>();
-    string source = "Recent matches";
 
     [STAThread]
     public static void Main(string[] args) {
@@ -135,7 +140,6 @@ public sealed partial class Browser : Form {
                 if (File.Exists(Cache)) {
                     rows = Replay.Parse(File.ReadAllText(Cache));
                     PreviewFeed(rows,null,File.GetLastWriteTime(Cache));
-                    source = "Cached recent matches";
                     status.Text = "Public list saved " + File.GetLastWriteTime(Cache).ToString("g");
                     RenderRows();
                 }
@@ -185,30 +189,25 @@ public sealed partial class Browser : Form {
     }
     async Task RefreshList(string id) {
         recent.Enabled = mine.Enabled = false;
+        requestingMine=id!=null;
         int request=++refreshRequest;
-        status.Text = "Loading " + (id == null ? "recent matches" : "your matches") + "…  You can still use the current list.";
+        status.Text = "Loading " + (id == null ? "public matches" : "your matches") + "…  You can still use the current list.";
         try {
             var timer = Stopwatch.StartNew();
             string json = await Client.GetStringAsync(Endpoint + (id == null ? "" : "&user=" + id));
             if (IsDisposed || Disposing || request!=refreshRequest) return;
             var next = Replay.Parse(json);
-            if (id == null && next.Count == 0 && rows.Count > 0) {
+            if (id == null && next.Count == 0 && publicFeed!=null && publicFeed.Rows.Count>0) {
                 status.Text = "Server returned no matches. Keeping the current list.";
                 return;
             }
-            if(showingFavorites)LeaveFavorites();
-            rows = next;
-            if (showingSaved) {
-                if(cloudScan!=null) cloudScan.Cancel();
-                filter.Visible=indexButton.Visible=true; playerFilter.Visible=false;
-                hint.Text=PlayHint; copy.Text="Copy play command";
-            }
-            showingSaved=false;
             PreviewFeed(next,id,DateTime.Now);
-            source = id == null ? "Recent matches" : "My replays";
-            RenderRows();
-            status.Text = String.Format("{0} matches received in {1:0.00} s   ·   {2:t} local time", rows.Count,timer.Elapsed.TotalSeconds,DateTime.Now);
-            if (id == null && rows.Count > 0) {
+            requestingMine=false;
+            if(id!=null)SwitchView(ReplayView.Mine,next);
+            else if(currentView==ReplayView.Public)SwitchView(ReplayView.Public,next);
+            status.Text = String.Format("{0} {1} received in {2:0.00} s   ·   {3:t} local time",next.Count,
+                id==null?"public matches":"personal matches",timer.Elapsed.TotalSeconds,DateTime.Now);
+            if (id == null && next.Count > 0) {
                 try {
                     string temp = Cache + "." + Guid.NewGuid().ToString("N") + ".tmp";
                     try {
@@ -222,7 +221,7 @@ public sealed partial class Browser : Form {
             if (!IsDisposed && request==refreshRequest) status.Text = "Refresh failed. List unchanged. " +
                 (ex is TaskCanceledException ? "Request timed out." : "Check your connection or try again later.");
         } finally {
-            if (!IsDisposed && request==refreshRequest) recent.Enabled = mine.Enabled = true;
+            if (!IsDisposed && request==refreshRequest) {requestingMine=false;recent.Enabled=mine.Enabled=true;}
         }
     }
 }

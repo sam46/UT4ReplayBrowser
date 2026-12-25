@@ -6,7 +6,9 @@ using System.Text.RegularExpressions;
 internal static class Platform {
     internal static readonly bool Windows=Path.DirectorySeparatorChar=='\\';
     internal static readonly string LocalData=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-    internal static readonly string Data=Windows ? AppDomain.CurrentDomain.BaseDirectory : Path.Combine(LocalData,"UT4ReplayBrowser");
+    // The Windows UI tests load the assembly in PowerShell. Use the browser's
+    // own folder for its settings and cache even when the host is different.
+    internal static readonly string Data=Windows ? Path.GetDirectoryName(typeof(Platform).Assembly.Location) : Path.Combine(LocalData,"UT4ReplayBrowser");
     internal static bool LocalFolder(string path) {
         return !String.IsNullOrEmpty(path) && (Windows ? Regex.IsMatch(path,@"^[A-Za-z]:\\") : path.StartsWith("/"))
             && Path.GetFullPath(path)==path && path.IndexOfAny(new[]{'\r','\n'})<0;

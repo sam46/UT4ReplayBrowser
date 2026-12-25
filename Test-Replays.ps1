@@ -30,6 +30,9 @@ try {
     $type = $ui.GetType()
     $type.GetField('resume',$flags).SetValue($ui,$false)
     $type.GetField('offlineTest',$flags).SetValue($ui,$true)
+    if ($type.GetField('settings',$flags).GetValue($ui) -ne (Join-Path $PSScriptRoot 'replay-list.cache.archive-settings')) {
+        throw 'Preferences must be loaded beside the replay browser'
+    }
     $store=$assembly.GetType('Favorites').GetConstructor($flags,$null,[type[]]@([string]),$null).Invoke([object[]]@([string]$testStars))
     $type.GetField('favorites',$flags).SetValue($ui,$store)
     $type.GetField('rows',$flags).SetValue($ui,$rows)
@@ -52,6 +55,10 @@ try {
     "Passed search, invalid IDs, duplicates and status filters, $countDone finished and $countLive live"
     if($countDone -ge 2) {
         $null=$list.Handle
+        $publicButton=$type.GetField('publicMatches',$flags).GetValue($ui)
+        $savedButton=$type.GetField('saved',$flags).GetValue($ui)
+        $favoritesButton=$type.GetField('favoritesButton',$flags).GetValue($ui)
+        if(!$publicButton.Checked -or $savedButton.Checked -or $favoritesButton.Checked) {throw 'Public view must start selected'}
         $entry=$list.Items[1]
         $entry.Selected=$true
         $star=$type.GetMethod('ToggleFavorite',$flags)
@@ -61,6 +68,7 @@ try {
         if ($entry.SubItems[7].Text -ne [string][char]0x2605) {throw 'Favorite row marker missing'}
         $search.Text=$selected.sessionName
         $view.Invoke($ui,$null)
+        if(!$favoritesButton.Checked -or $savedButton.Checked -or $publicButton.Checked) {throw 'Incorrect favorites indicator'}
         if($list.Items.Count -ne 1 -or $list.Items[0].Name -ne $selected.sessionName) {throw 'Favorites list incorrect'}
         $list.Items[0].Selected=$true
         $star.Invoke($ui,[object[]]@($selected))
@@ -72,8 +80,28 @@ try {
         }
         $search.Clear()
         'Verified star toggle, favorites view, removal and restored search and match details.'
+        $filter.SelectedIndex=2
+        $search.Text=$selected.sessionName
+        $type.GetMethod('ReadArchive',$flags).Invoke($ui,$null)
+        if(!$savedButton.Checked -or $publicButton.Checked -or $favoritesButton.Checked -or $search.Text -or
+            $list.Columns[6].Text -ne 'Cloud' -or $list.Items.Count) {throw 'Saved view state incorrect'}
+        $search.Text='local search'
+        $switch=$type.GetMethod('SwitchView',$flags)
+        $viewType=$switch.GetParameters()[0].ParameterType
+        $switch.Invoke($ui,[object[]]@([Enum]::Parse($viewType,'Public'),$null))
+        if(!$publicButton.Checked -or $savedButton.Checked -or $filter.SelectedIndex -ne 2 -or
+            $list.Columns[6].Text -ne 'On disk' -or $search.Text -ne $selected.sessionName -or
+            $list.SelectedItems.Count -ne 1 -or $title.Text -ne $selected.friendlyName) {throw 'Public list state was lost'}
+        $type.GetMethod('ReadArchive',$flags).Invoke($ui,$null)
+        if($search.Text -ne 'local search'){throw 'Saved search was lost'}
+        $search.Clear()
+        $switch.Invoke($ui,[object[]]@([Enum]::Parse($viewType,'Public'),$null))
+        $search.Clear();$filter.SelectedIndex=0
+        'Verified active list indicators, independent filters and offline switching.'
     }
     if ($env:UT4_TEST_LIBRARY -eq '1') {
+        $testArchive=$type.GetField('archive',$flags).GetValue($ui)
+        if($env:UT4_TEST_ARCHIVE -and $testArchive -ne $env:UT4_TEST_ARCHIVE){throw 'Unexpected test archive'}
         $ui.ShowInTaskbar=$false
         $ui.Opacity=0
         $ui.Show()
@@ -93,6 +121,12 @@ try {
         [Windows.Forms.Application]::DoEvents()
         $play=$type.GetField('saveMatch',$flags).GetValue($ui)
         if (!$play.Enabled -or $play.Text -ne 'Play locally') {throw 'Missing local playback action'}
+        $savedID=$list.SelectedItems[0].Name
+        $type.GetField('publicMatches',$flags).GetValue($ui).PerformClick()
+        if ($list.Columns[6].Text -ne 'On disk') {throw 'Public view click failed'}
+        $type.GetField('saved',$flags).GetValue($ui).PerformClick()
+        if ($list.SelectedItems.Count -ne 1 -or $list.SelectedItems[0].Name -ne $savedID -or
+            $play.Text -ne 'Play locally') {throw 'Saved selection was not restored'}
         $picker=$type.GetField('playerFilter',$flags).GetValue($ui)
         $picker.SelectedItem=$match.Players[0]
         $search.Text=$match.Players[0]+' '+$match.Host
@@ -115,7 +149,7 @@ try {
         $button=$type.GetField('ruleButton',$flags).GetValue($ui)
         $button.PerformClick()
         if ($type.GetField('searchRule',$flags).GetValue($ui)) {throw 'Search rule stayed active'}
-        'Verified hidden indexing, exact picker, combined offline search, retention preview, rule reuse and clear.'
+        "Verified hidden indexing of $($local.Count) matches, view switching, offline search, retention preview and rule reuse."
     }
     if ($env:UT4_TEST_RENDER -eq '1') {
         $ui.ShowInTaskbar = $false

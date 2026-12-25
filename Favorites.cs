@@ -53,13 +53,10 @@ internal sealed class Favorites {
 
 public sealed partial class Browser {
     const int StarColumn=7;
-    readonly Button favoritesButton=new Button();
+    readonly RadioButton favoritesButton=new RadioButton();
     readonly Button favoriteAction=new Button {FlatStyle=FlatStyle.Flat,TabStop=true};
     Favorites favorites=new Favorites(Path.Combine(Platform.Data,"favorites.json"));
-    bool showingFavorites,returnSaved,starClick;
-    List<Replay> returnRows;
-    string returnSource,returnSearch,returnSelection,returnHost;
-    int returnFilter;
+    bool starClick;
     static readonly Color StarGold=Color.FromArgb(176,106,0);
 
     void BuildFavorites() {
@@ -91,8 +88,7 @@ public sealed partial class Browser {
         tips.SetToolTip(favoritesButton,status.Text);
     }
     void UpdateFavoriteButton() {
-        favoritesButton.Text=showingFavorites?"← Back to list":"★ Favorites";
-        tips.SetToolTip(favoritesButton,showingFavorites?"Return to the previous list.":"Show all favorites ("+favorites.Count+"), including matches outside the recent list.");
+        tips.SetToolTip(favoritesButton,showingFavorites?"Click again to return to the previous list.":"Show all favorites ("+favorites.Count+"), including matches outside the recent list.");
     }
     void ShowStar(Replay row) {
         bool starred=row!=null && favorites.Contains(row.sessionName);
@@ -140,40 +136,10 @@ public sealed partial class Browser {
             DrawMatchRows(hostFilter.Text);
         } catch(Exception ex) {FavoriteError(ex);}
     }
-    void LeaveFavorites() {
-        showingFavorites=false;returnRows=null;
-        UpdateFavoriteButton();
-    }
     void ToggleFavorites() {
-        if(!showingFavorites) {
-            try {favorites.Load();}catch(Exception ex) {FavoriteError(ex);return;}
-        }
-        ++refreshRequest;recent.Enabled=mine.Enabled=true;
-        CancelReads();
-        if(cloudScan!=null)cloudScan.Cancel();
-        drawing=true;
-        try {
-            if(!showingFavorites) {
-                returnSaved=showingSaved;returnRows=rows;returnSource=source;
-                returnFilter=filter.SelectedIndex;returnSearch=search.Text;
-                returnSelection=selectedID;returnHost=hostFilter.Text;
-                showingFavorites=true;showingSaved=false;rows=favorites.Rows();source="Favorites";
-                filter.SelectedIndex=2;search.Clear();selectedID=null;
-            } else {
-                showingSaved=returnSaved;rows=returnSaved?localRows:returnRows;source=returnSource;
-                filter.SelectedIndex=returnFilter;search.Text=returnSearch;selectedID=returnSelection;
-                LeaveFavorites();
-            }
-            filter.Visible=indexButton.Visible=!showingSaved;
-            playerFilter.Visible=showingSaved;
-            if(showingSaved)PopulatePlayers();
-            copy.Text=showingSaved?"Open match folder":"Copy play command";
-            hint.Text=PlayHint;
-            detailRows=null;
-        } finally {drawing=false;}
-        UpdateFavoriteButton();
-        DrawMatchRows(showingFavorites?null:returnHost);
-        if(list.SelectedItems.Count==1)list.SelectedItems[0].EnsureVisible();
-        status.Text=showingFavorites?"Stars are stored on this computer. Backup and retention rules are unchanged.":showingSaved?archive:"";
+        if(showingFavorites) {SwitchView(beforeFavorites);return;}
+        try {favorites.Load();}catch(Exception ex) {FavoriteError(ex);return;}
+        beforeFavorites=currentView;
+        SwitchView(ReplayView.Favorites,favorites.Rows());
     }
 }

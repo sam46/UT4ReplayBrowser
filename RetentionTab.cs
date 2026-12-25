@@ -173,15 +173,19 @@ public sealed partial class Browser {
             previewCounts.Text=String.Format("Saved preview    ·    {0} keep    ·    {1} remove    ·    {2} unknown (kept)       {3}",keep,remove,unknown,LibraryStatus());
         } finally {preview.EndUpdate();}
     }
+    void SetSearchRule(MatchRule rule) {
+        searchRule=rule==null || rule.Empty?null:rule;
+        ruleButton.Text=searchRule==null?"Player / server rules…":"Clear active rule  ×";
+        tips.SetToolTip(ruleButton,searchRule==null?"Choose players and servers.":searchRule.Summary());
+    }
     void SearchWithRule(bool savedOnly) {
-        var rule=Draft();searchRule=rule.Empty?null:rule;
-        ruleButton.Text=rule.Empty?"Player / server rules…":"Clear active rule  ×";
-        tips.SetToolTip(ruleButton,rule.Empty?"Choose players and servers.":rule.Summary());
+        if(savedOnly && !showingSaved)ReadArchive();
+        SetSearchRule(Draft());
         drawing=true;
         try {search.Clear();hostFilter.SelectedIndex=0;if(playerFilter.Items.Count>0)playerFilter.SelectedIndex=0;}
         finally {drawing=false;}
         tabs.SelectedTab=browsePage;
-        if(savedOnly)ReadArchive();else RenderRows();
+        RenderRows();
     }
     void SavePolicy(bool enabled) {
         var rule=enabled?Draft():null;

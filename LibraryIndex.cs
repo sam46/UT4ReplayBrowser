@@ -137,7 +137,6 @@ public sealed partial class Browser {
     };
     bool libraryLoaded, libraryUnavailable;
     int unreadable;
-    int refreshRequest;
     void StartLibrary() {
         RefreshSize();
         if(library!=null) library.Dispose();
@@ -145,7 +144,7 @@ public sealed partial class Browser {
         libraryLoaded=libraryUnavailable=false;unreadable=0;
         localRows=new List<Replay>();localDetails.Clear();savedIDs.Clear();
         if(cloudScan!=null)cloudScan.Cancel();
-        saved.Text="Saved matches";
+        UpdateViewButtons();
         if(showingSaved) ReadArchive();else RefreshAvailability();
         LibraryIndex job=null;
         IProgress<LibraryIndex.Update> dispatcher=new Progress<LibraryIndex.Update>(batch=>{
@@ -176,7 +175,7 @@ public sealed partial class Browser {
             localRows.RemoveAll(r=>r.sessionName==id);localDetails.Remove(id);retentionNotes.Remove(id);
             if(showingSaved) detailRows=null;
         }
-        saved.Text=localRows.Count<1000?"Saved matches ("+localRows.Count+")":"Saved ("+localRows.Count+")";
+        if(availabilityChanged)UpdateViewButtons();
         UpdateBackupAction();
         if(!showingSaved && availabilityChanged) RefreshAvailability();
         if(tabs.SelectedTab==backupPage) {
@@ -231,22 +230,5 @@ public sealed partial class Browser {
             playerFilter.SelectedIndex=selected==null?0:Math.Max(0,playerFilter.Items.IndexOf(selected));
         } finally {playerFilter.EndUpdate();}
     }
-    void ReadArchive() {
-        if(showingFavorites)LeaveFavorites();
-        refreshRequest++; recent.Enabled=mine.Enabled=true;
-        CancelReads();
-        showingSaved=true;rows=localRows;source="Saved matches";
-        selectedID=null;
-        copy.Text="Open match folder";
-        hint.Text="Double-click a saved match to play it locally.";
-        drawing=true;
-        try {
-            filter.SelectedIndex=0;filter.Visible=false;playerFilter.Visible=true;
-            indexButton.Visible=false;
-            PopulatePlayers();
-            ResetIndex();
-        } finally {drawing=false;}
-        RenderRows();
-        status.Text=archive;
-    }
+    void ReadArchive() {SwitchView(ReplayView.Saved,localRows);}
 }
