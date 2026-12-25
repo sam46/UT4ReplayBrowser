@@ -52,6 +52,7 @@ The offline suite checks the HTTP protocol, seeking, profile restoration, listen
 | Area | Files |
 | --- | --- |
 | HTTP transfer tracking and the tab-bar indicator | [NetworkActivity.cs](NetworkActivity.cs) |
+| Window layout, sidebar and themed controls | [LauncherStyle.cs](LauncherStyle.cs) |
 | Version checks, verified downloads and restart | [Updates.cs](Updates.cs) |
 | Local archive indicators and cloud header checks | [ReplayAvailability.cs](ReplayAvailability.cs) |
 | Match bookmarks and the Favorites view | [Favorites.cs](Favorites.cs) |

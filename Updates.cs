@@ -190,22 +190,22 @@ public sealed partial class Browser {
     readonly TabPage updatesPage=new TabPage("Updates");
     readonly Label updateMessage=new Label {TextAlign=ContentAlignment.MiddleLeft,UseMnemonic=false};
     readonly Label newestBuild=new Label {Text="Not checked"};
-    readonly Button checkUpdates=new Button {Text="Check for updates"};
-    readonly Button installUpdate=new Button {Text="Update",Enabled=false};
+    readonly Button checkUpdates=new ActionButton {Text="Check for updates"};
+    readonly Button installUpdate=new ActionButton {Text="Update",Enabled=false};
     readonly CancellationTokenSource updateStop=new CancellationTokenSource();
     AppRelease availableRelease;
     bool restarting;
     void BuildUpdates() {
         updatesPage.Bounds=tabs.DisplayRectangle;
-        var blue=Color.FromArgb(24,77,153);
-        var muted=Color.FromArgb(65,88,115);
+        var blue=LauncherTheme.Link;
+        var muted=LauncherTheme.Muted;
         var bold=new Font(Font.FontFamily,12,FontStyle.Bold);
         Action<Control,int,int,int,int> place=(control,x,y,w,h)=>{
             control.SetBounds(x,y,w,h);updatesPage.Controls.Add(control);
         };
         place(new Label {Text="Application updates",Font=new Font(Font.FontFamily,18,FontStyle.Bold)},24,20,600,42);
         place(new Label {Text="Updates come from GitHub Releases. The browser checks only when you ask.",ForeColor=muted},26,66,850,26);
-        var panel=new Panel {BackColor=Color.White};
+        var panel=new Panel {BackColor=LauncherTheme.Card};
         place(panel,26,112,updatesPage.ClientSize.Width-52,211);
         panel.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
         Action<Control,int,int,int,int> add=(control,x,y,w,h)=>{
@@ -218,12 +218,7 @@ public sealed partial class Browser {
         add(newestBuild,353,44,350,34);
         checkUpdates.Click+=async delegate {await RunUpdate(false);};
         installUpdate.Click+=async delegate {await RunUpdate(true);};
-        installUpdate.FlatStyle=FlatStyle.Flat;
-        installUpdate.ForeColor=Color.White;
-        installUpdate.BackColor=Color.FromArgb(231,236,243);
-        installUpdate.EnabledChanged+=delegate {
-            installUpdate.BackColor=installUpdate.Enabled?blue:Color.FromArgb(231,236,243);
-        };
+        ((ActionButton)installUpdate).Kind=ActionButton.Style.Primary;
         add(checkUpdates,22,87,196,42);
         add(installUpdate,230,87,132,42);
         var releases=new LinkLabel {Text="View releases on GitHub",LinkColor=blue,TextAlign=ContentAlignment.MiddleLeft};

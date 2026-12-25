@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 mkdir -p dist
 sources=(UT4Replays.cs ReplayArchive.cs BackupTab.cs MatchDetails.cs MatchPanel.cs LibraryIndex.cs Retention.cs RetentionTab.cs Platform.cs BackupFilters.cs BackupControls.cs)
 sources+=(BackupPreview.cs NetworkActivity.cs ReplayAvailability.cs)
-sources+=(LocalReplayServer.cs PlaybackProfile.cs LocalPlayback.cs Favorites.cs Updates.cs)
+sources+=(LocalReplayServer.cs PlaybackProfile.cs LocalPlayback.cs Favorites.cs Updates.cs LauncherStyle.cs)
 if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
     version="${GITHUB_REF#refs/tags/v}"
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1

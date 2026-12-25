@@ -13,13 +13,13 @@ public sealed partial class Browser {
         public string Account;
     }
     ListingSnapshot publicFeed,personalFeed;
-    readonly Label backupSummary=new Label {BackColor=Color.FromArgb(224,236,250),ForeColor=Color.FromArgb(22,63,113),
+    readonly Label backupSummary=new Label {BackColor=LauncherTheme.Field,ForeColor=LauncherTheme.Ink,
         TextAlign=ContentAlignment.MiddleLeft,Padding=new Padding(10,0,10,0),AutoEllipsis=true,UseMnemonic=false,Font=new Font("Segoe UI",10,FontStyle.Bold)};
     readonly Label backupCounts=new Label {TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
     readonly Label previewScope=new Label {TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
-    readonly Button refreshPreview=new Button {Text="Refresh list"};
-    readonly Button checkPreview=new Button {Text="Check details"};
-    readonly ListView backupList=new ListView {View=View.Details,FullRowSelect=true,HideSelection=false,ShowItemToolTips=true,
+    readonly Button refreshPreview=new ActionButton {Text="Refresh list"};
+    readonly Button checkPreview=new ActionButton {Text="Check details"};
+    readonly ListView backupList=new ReplayTable {View=View.Details,FullRowSelect=true,HideSelection=false,ShowItemToolTips=true,
         HeaderStyle=ColumnHeaderStyle.Nonclickable,MultiSelect=false};
     readonly Dictionary<string,MatchDetails> backupDetails=new Dictionary<string,MatchDetails>(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> suppressed=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -40,7 +40,7 @@ public sealed partial class Browser {
         put(checkPreview,w-168,218,146,34,R);
         put(backupList,22,259,w-44,h-401,B|AnchorStyles.Top);
         put(previewScope,23,h-139,w-493,52,B);
-        previewScope.ForeColor=Color.FromArgb(65,88,115);
+        previewScope.ForeColor=LauncherTheme.Muted;
         backupList.Columns.Add("Preview",126);
         backupList.Columns.Add("Reason",225);
         backupList.Columns.Add("Local start",123);
@@ -54,9 +54,9 @@ public sealed partial class Browser {
             backupList.Columns[3].Width=width>1040?174:135;
             backupList.Columns[4].Width=width>1040?145:119;
             backupList.Columns[5].Width=width>1040?128:103;
-            backupList.Columns[6].Width=Math.Max(115,width-23-backupList.Columns.Cast<ColumnHeader>().Take(6).Sum(c=>c.Width));
+            backupList.Columns[6].Width=Math.Max(100,width-backupList.Columns.Cast<ColumnHeader>().Take(6).Sum(c=>c.Width));
         };
-        resize();backupList.SizeChanged+=delegate {resize();};
+        resize();backupList.ClientSizeChanged+=delegate {resize();};
         tips.SetToolTip(refreshPreview,"Refresh the selected public or personal listing without backing up any files.");
         tips.SetToolTip(checkPreview,"Read opening and checkpoint samples for uncertain matches. This uses bandwidth and caches details without saving recordings.");
         refreshPreview.Click+=async delegate {await FetchBackupPreview();};
@@ -155,7 +155,7 @@ public sealed partial class Browser {
         string missing=filters.MissingSelection();
         backupSummary.Text=filters.Summary();
         tips.SetToolTip(backupSummary,backupSummary.Text);
-        backupSummary.ForeColor=missing==null?Color.FromArgb(22,63,113):Color.FromArgb(158,62,10);
+        backupSummary.ForeColor=missing==null?LauncherTheme.Ink:LauncherTheme.Amber;
         previewScope.Text=(source==null?"":(filters.Mine?"Personal list":"Public list")+" · "+source.Time.ToString("g")+"   ·   ")+
             "Auto checks every 5 min.\r\n"+(policy!=null && policy.Active!=null?"Retention also applies after download.":"Already saved and live games are skipped.");
         string blocked=missing!=null?"Complete the filters to preview matches.":fetchingPreview?"Refreshing the match list…":previewError;
@@ -175,17 +175,17 @@ public sealed partial class Browser {
                     MatchDetails d;
                     if(!localDetails.TryGetValue(id,out d) && !backupDetails.TryGetValue(id,out d)) d=Find(id);
                     string action,reason;
-                    Color color=Color.FromArgb(83,99,117);
+                    Color color=LauncherTheme.Muted;
                     if(row.bIsLive) {action="Live";reason="Still playing";live++;}
                     else if(savedIDs.Contains(id)) {action="Saved";reason="Already in archive";savedCount++;}
                     else if(suppressed.Contains(id)) {action="Skip";reason="Removed by retention";skipped++;}
                     else if(filters.Matches(d)) {
                         action="Back up";reason=filters.NeedsDetails?"Matches all filters":filters.Mine?"Your finished game":"Finished public game";
-                        color=Color.FromArgb(18,111,69);eligible++;
+                        color=LauncherTheme.Green;eligible++;
                     } else if(filters.NeedsCheck(d)) {
                         action="Needs check";reason=d==null?"Details not indexed":filters.Servers.Length>0 && d.Host==""?"Check server":
                             filters.Modes.Length>0 && d.Mode==""?"Check mode":"Check player list";
-                        color=Color.FromArgb(152,86,6);uncheckedRows.Add(row);
+                        color=LauncherTheme.Amber;uncheckedRows.Add(row);
                     } else {action="Skip";reason=filters.Exclusion(d);skipped++;}
                     var item=new ListViewItem(new[]{action,reason,row.LocalTime.ToString("MMM d  HH:mm"),row.friendlyName,
                         d==null?"":d.Host,d==null?"":d.Mode,d==null?"":String.Join(", ",d.Players)}) {Name=id,UseItemStyleForSubItems=false};

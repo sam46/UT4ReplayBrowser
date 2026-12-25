@@ -38,6 +38,15 @@ try {
     }
     $tabs.SelectedIndex=3
     $tabs.SelectedIndex=0
+    $nav=$type.GetField('nav',$flags).GetValue($ui)
+    if ($nav.Count -ne $tabs.TabCount) {throw 'Missing navigation buttons'}
+    $navigationState=$nav[0].GetType().GetField('Active',$flags)
+    foreach($page in 1,2,3,0) {
+        $tabs.SelectedIndex=$page
+        for($i=0;$i -lt $nav.Count;$i++) {
+            if($navigationState.GetValue($nav[$i]) -ne ($page -eq $i)) {throw 'Incorrect highlighted page'}
+        }
+    }
     if ($type.GetField('clearRule',$flags).GetValue($ui).Visible) {throw 'Unexpected rule shortcut'}
     $appData=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'UT4ReplayBrowser'
     if ($type.GetField('settings',$flags).GetValue($ui) -ne (Join-Path $appData 'replay-list.cache.archive-settings')) {
@@ -214,7 +223,7 @@ try {
         if($ui.Visible -or !$tray.Visible){throw 'Hide to tray failed'}
         $type.GetMethod('RestoreWindow',$flags).Invoke($ui,$null)
         if(!$ui.Visible -or !$tray.Visible){throw 'Restore from tray failed'}
-        'Verified both tabs, four tray icons, hide and restore'
+        'Verified Replays and Backup, four tray icons, hide and restore'
         $bitmap.Dispose()
     }
 } finally {

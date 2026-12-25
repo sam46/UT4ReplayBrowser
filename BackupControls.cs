@@ -6,11 +6,11 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 public sealed partial class Browser {
-    readonly Button saveMatch=new Button {Text="Back up this match",Enabled=false};
-    readonly CheckBox onlyMine=new CheckBox {Text="Only my games"};
-    readonly CheckBox[] criteria={new CheckBox{Text="Players"},new CheckBox{Text="Game mode"},new CheckBox{Text="Server"}};
-    readonly Button[] pickers={new Button(),new Button(),new Button()};
-    readonly CheckBox requireAll=new CheckBox {Text="Require all selected players"};
+    readonly Button saveMatch=new ActionButton {Text="Back up this match",Enabled=false};
+    readonly CheckBox onlyMine=new FilterCheck {Text="Only my games"};
+    readonly CheckBox[] criteria={new FilterCheck{Text="Players"},new FilterCheck{Text="Game mode"},new FilterCheck{Text="Server"}};
+    readonly Button[] pickers={new ActionButton(),new ActionButton(),new ActionButton()};
+    readonly CheckBox requireAll=new FilterCheck {Text="Require all selected players"};
     readonly Label sizeLabel=new Label {Text="Calculating size…",TextAlign=ContentAlignment.MiddleLeft};
     readonly Timer sizeTimer=new Timer {Interval=30000};
     readonly string[][] choices=new string[3][];
@@ -145,10 +145,10 @@ public sealed partial class Browser {
             picker.Suggest(i==0?known.SelectMany(d=>d.Players):known.Select(d=>i==1?d.Mode:d.Host));
             var help=new Label {Text="Choose names from indexed matches or type a name and click Add exact.",AutoSize=false};
             help.SetBounds(18,372,460,46);
-            var cancel=new Button {Text="Cancel",DialogResult=DialogResult.Cancel};
-            var apply=new Button {Text="Apply",DialogResult=DialogResult.OK,Enabled=picker.Names.Length>0};
+            var cancel=new ActionButton {Text="Cancel",DialogResult=DialogResult.Cancel};
+            var apply=new ActionButton {Text="Apply",DialogResult=DialogResult.OK,Enabled=picker.Names.Length>0};
             cancel.SetBounds(239,424,115,35);apply.SetBounds(365,424,115,35);
-            dialog.Controls.AddRange(new Control[]{picker,help,cancel,apply});dialog.CancelButton=cancel;
+            dialog.Controls.AddRange(new Control[]{picker,help,cancel,apply});dialog.CancelButton=cancel;LauncherTheme.Apply(dialog);
             picker.Changed=delegate {apply.Enabled=picker.Names.Length>0;};
             if(dialog.ShowDialog(this)==DialogResult.OK) {choices[i]=picker.Names;FilterEdited();}
         }
@@ -178,12 +178,8 @@ public sealed partial class Browser {
         var row=CurrentReplay();
         bool savedHere=IsSaved(row);
         bool local=showingSaved || savedHere;
-        saveMatch.FlatStyle=local?FlatStyle.Flat:FlatStyle.Standard;
-        saveMatch.BackColor=local?Color.FromArgb(24,77,153):SystemColors.Control;
-        saveMatch.ForeColor=local?Color.White:ForeColor;
-        saveMatch.UseVisualStyleBackColor=!local;
-        copy.BackColor=showingSaved?SystemColors.Control:Color.FromArgb(24,77,153);
-        copy.ForeColor=showingSaved?ForeColor:Color.White;
+        ((ActionButton)saveMatch).Kind=local?ActionButton.Style.Primary:ActionButton.Style.Secondary;
+        ((ActionButton)copy).Kind=local?ActionButton.Style.Normal:ActionButton.Style.Primary;
         tips.SetToolTip(saveMatch,local?"Play the backup in a separate UT4 session. Shift-click to choose the UT4 executable.":
             "Save this finished match regardless of backup filters. Retention still applies.");
         saveMatch.Text=local?(playbackWindow==null?"Play locally":"Playback controls…"):row==null?"Back up this match":row.bIsLive?"Waiting for match to finish":

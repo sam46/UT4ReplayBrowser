@@ -31,20 +31,20 @@ internal sealed class CloudCheck {
 }
 
 public sealed partial class Browser {
-    readonly Button disconnect=new Button {Text="Copy disconnect"};
+    readonly Button disconnect=new ActionButton {Text="Copy disconnect"};
     readonly HashSet<string> savedIDs=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> listedIDs=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string,CloudCheck> cloudResults=new Dictionary<string,CloudCheck>(StringComparer.OrdinalIgnoreCase);
     CancellationTokenSource cloudScan;
     string checkingID;
     Form StatusLegend() {
-        var dialog=new Form {Text="Replay status legend",Font=Font,ForeColor=ForeColor,BackColor=Color.White,
+        var dialog=new Form {Text="Replay status legend",Font=Font,ForeColor=ForeColor,BackColor=LauncherTheme.Background,
             StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
             MinimizeBox=false,MaximizeBox=false,ShowInTaskbar=false,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink};
         var table=new TableLayoutPanel {ColumnCount=2,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Padding=new Padding(16)};
         dialog.Controls.Add(table);
         Action<string,string> row=(label,meaning)=>{
-            table.Controls.Add(new Label {Text=label,AutoSize=true,Margin=new Padding(4,6,18,6),ForeColor=Color.FromArgb(24,77,153)});
+            table.Controls.Add(new Label {Text=label,AutoSize=true,Margin=new Padding(4,6,18,6),ForeColor=LauncherTheme.Link});
             table.Controls.Add(new Label {Text=meaning,AutoSize=true,MaximumSize=new Size(460,0),Margin=new Padding(4,6,4,6)});
         };
         row("On disk","Yes means the match is in the selected backup folder. No means it’s absent. Checking means a scan is running. Unknown means the folder is unavailable.");
@@ -55,10 +55,10 @@ public sealed partial class Browser {
         row("Online","The server returned a valid replay header. Full playback is unverified.");
         row("Not found","The server reported the replay header missing (HTTP 404 or 410).");
         row("Unknown","No public list is loaded, or the check was inconclusive.");
-        var close=new Button {Text="Close",DialogResult=DialogResult.OK,Anchor=AnchorStyles.Right,Size=new Size(94,34),Margin=new Padding(4,12,4,4)};
+        var close=new ActionButton {Text="Close",DialogResult=DialogResult.OK,Anchor=AnchorStyles.Right,Size=new Size(94,34),Margin=new Padding(4,12,4,4)};
         table.Controls.Add(close,1,8);
         dialog.AcceptButton=dialog.CancelButton=close;
-        return dialog;
+        LauncherTheme.Apply(dialog);return dialog;
     }
     void PublicListingChanged() {
         listedIDs.Clear();
@@ -92,8 +92,8 @@ public sealed partial class Browser {
         var cell=item.SubItems[6];
         cell.Text=state;
         item.UseItemStyleForSubItems=false;
-        cell.ForeColor=state=="Yes" || state=="Online"?Color.FromArgb(10,115,67):
-            state=="Not found"?Color.FromArgb(164,64,16):state=="Listed"?Color.FromArgb(36,80,143):Color.FromArgb(83,99,117);
+        cell.ForeColor=state=="Yes" || state=="Online"?LauncherTheme.Green:
+            state=="Not found"?LauncherTheme.Red:state=="Listed"?LauncherTheme.Link:LauncherTheme.Muted;
         var d=Find(item.Name);
         item.ToolTipText=AvailabilityHint(item.Name)+(d==null?"":"\r\n"+d.Coverage+"   ·   "+d.Players.Count+" player names, "+d.Bots.Count+" bots");
     }

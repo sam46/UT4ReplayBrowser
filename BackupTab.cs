@@ -12,11 +12,11 @@ public sealed partial class Browser {
     readonly TabControl tabs = new TabControl { Dock=DockStyle.Fill, Padding=new Point(22,7) };
     readonly TabPage browsePage = new TabPage("Replays");
     readonly TabPage backupPage = new TabPage("Backup");
-    readonly Button once = new Button {Text="Back up once"};
-    readonly Button backup = new Button {Text="Enable automatic backups"};
-    readonly Button folder = new Button {Text="Open archive"};
-    readonly Button choose = new Button {Text="Change folder…"};
-    readonly Button hide = new Button {Text="Hide to tray"};
+    readonly Button once = new ActionButton {Text="Back up once"};
+    readonly Button backup = new ActionButton {Text="Enable automatic backups"};
+    readonly Button folder = new ActionButton {Text="Open archive"};
+    readonly Button choose = new ActionButton {Text="Change folder…"};
+    readonly Button hide = new ActionButton {Text="Hide to tray"};
     readonly Label progress = new Label { TextAlign=ContentAlignment.MiddleLeft, AutoEllipsis=true };
     readonly Label pathLabel = new Label { TextAlign=ContentAlignment.MiddleLeft, AutoEllipsis=true };
     readonly Label badge = new Label { TextAlign=ContentAlignment.MiddleLeft, Font=new Font("Segoe UI",12,FontStyle.Bold) };
@@ -66,6 +66,8 @@ public sealed partial class Browser {
         string title = mode==0 ? "Automatic backups off" : mode==1 ? "Automatic backups enabled"
             : mode==2 ? "One-time backup running" : "Automatic backups enabled · waiting";
         trayStatus.Text=badge.Text=title;
+        serviceState.Text=title;
+        serviceState.ForeColor=mode==1?LauncherTheme.Green:mode==0?LauncherTheme.Muted:LauncherTheme.Amber;
         progress.Text=message;
         string tooltip="UT4 • "+title+" • "+message;
         tray.Text=tooltip.Substring(0,Math.Min(tooltip.Length,62));
@@ -90,18 +92,18 @@ public sealed partial class Browser {
             Font=new Font("Segoe UI",size,size>10 ? FontStyle.Bold : FontStyle.Regular),AutoEllipsis=true };
         const AnchorStyles B=AnchorStyles.Bottom|AnchorStyles.Left,BR=AnchorStyles.Bottom|AnchorStyles.Right,BW=B|BR;
         int width=backupPage.ClientSize.Width,height=backupPage.ClientSize.Height;
-        put(label("Replay backups",18),22,5,255,41,L);
+        put(label("Match Backups",18),22,5,255,41,L);
         put(indicator,283,9,34,34,L);
         put(badge,325,5,width-503,41,W);
         put(hide,width-165,8,143,35,R);
         put(progress,24,47,width-48,27,W);
-        progress.ForeColor=Color.FromArgb(65,88,115);
+        progress.ForeColor=LauncherTheme.Muted;
         BuildBackupFilters(put);
         BuildBackupPreview(put,width,height);
         put(once,width-459,height-132,165,39,BR);
         put(backup,width-284,height-132,262,39,BR);
-        backup.ForeColor=Color.White; backup.BackColor=Color.FromArgb(24,77,153); backup.FlatStyle=FlatStyle.Flat;
-        put(new Label {BackColor=Color.FromArgb(207,216,229)},22,height-83,width-44,1,BW);
+        ((ActionButton)backup).Kind=ActionButton.Style.Primary;
+        put(new Label {BackColor=LauncherTheme.Line},22,height-83,width-44,1,BW);
         put(label("Archive folder",11),23,height-77,145,30,B);
         put(sizeLabel,170,height-77,width-200,30,BW);
         put(pathLabel,23,height-44,width-401,34,BW);

@@ -108,14 +108,12 @@ public sealed partial class Browser {
     bool networkActive;
     string networkRate;
     void SetupNetwork() {
-        // Occupy the unused end of the existing tab strip. No extra row in the window.
-        Controls.Add(networkBadge);
+        headerBar.Controls.Add(networkBadge);
         networkBadge.BringToFront();
         networkBadge.BackColor=BackColor;
         Action layout=delegate {
             int width=TextRenderer.MeasureText("Network  999.99 MB/s",Font,Size.Empty,TextFormatFlags.NoPadding).Width+20;
-            int height=tabs.DisplayRectangle.Top-2;
-            networkBadge.SetBounds(ClientSize.Width-width-10,1,width,Math.Max(1,height));
+            networkBadge.SetBounds(headerBar.Width-width-17,1,width,HeaderHeight-3);
         };
         layout();
         Shown+=delegate {layout();UpdateNetwork();};
@@ -125,7 +123,7 @@ public sealed partial class Browser {
         networkBadge.Paint+=(s,e)=>{
             var box=networkBadge.ClientRectangle;
             int dot=Math.Max(8,Font.Height/2);
-            var ink=networkActive?Color.FromArgb(9,114,66):Color.FromArgb(83,99,117);
+            var ink=networkActive?LauncherTheme.Green:LauncherTheme.Muted;
             e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
             using(var brush=new SolidBrush(networkActive?Color.FromArgb(16,171,88):Color.FromArgb(149,159,172)))
                 e.Graphics.FillEllipse(brush,2,(box.Height-dot)/2,dot,dot);

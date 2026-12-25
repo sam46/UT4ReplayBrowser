@@ -7,7 +7,7 @@ try {
     $options = @('/nologo','/codepage:65001','/optimize+','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Net.Http.dll','/r:System.Web.Extensions.dll')
     $sources = @('UT4Replays.cs','ReplayArchive.cs','BackupTab.cs','MatchDetails.cs','MatchPanel.cs','LibraryIndex.cs','Retention.cs','RetentionTab.cs','Platform.cs','BackupFilters.cs','BackupControls.cs')
     $sources += @('BackupPreview.cs','NetworkActivity.cs','ReplayAvailability.cs')
-    $sources += @('LocalReplayServer.cs','PlaybackProfile.cs','LocalPlayback.cs','Favorites.cs','Updates.cs')
+    $sources += @('LocalReplayServer.cs','PlaybackProfile.cs','LocalPlayback.cs','Favorites.cs','Updates.cs','LauncherStyle.cs')
     if ($env:GITHUB_REF -clike 'refs/tags/v*') { $Version=$env:GITHUB_REF.Substring('refs/tags/v'.Length) }
     if ($Version) {
         if ($Version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') {throw 'Expected a numeric release version'}

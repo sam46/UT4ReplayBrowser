@@ -129,7 +129,7 @@ public sealed partial class Browser {
     LibraryIndex library;
     List<Replay> localRows=new List<Replay>();
     readonly Dictionary<string,MatchDetails> localDetails=new Dictionary<string,MatchDetails>();
-    readonly System.Windows.Forms.ComboBox playerFilter=new System.Windows.Forms.ComboBox {
+    readonly System.Windows.Forms.ComboBox playerFilter=new LauncherCombo {
         DropDownStyle=System.Windows.Forms.ComboBoxStyle.DropDownList,
         AutoCompleteSource=System.Windows.Forms.AutoCompleteSource.ListItems,
         AutoCompleteMode=System.Windows.Forms.AutoCompleteMode.SuggestAppend,

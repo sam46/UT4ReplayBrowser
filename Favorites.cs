@@ -54,10 +54,10 @@ internal sealed class Favorites {
 public sealed partial class Browser {
     const int StarColumn=7;
     readonly RadioButton favoritesButton=new RadioButton();
-    readonly Button favoriteAction=new Button {FlatStyle=FlatStyle.Flat,TabStop=true};
+    readonly Button favoriteAction=new ActionButton {FlatStyle=FlatStyle.Flat,TabStop=true};
     Favorites favorites=new Favorites(Path.Combine(Platform.Data,"favorites.json"));
     bool starClick;
-    static readonly Color StarGold=Color.FromArgb(176,106,0);
+    static readonly Color StarGold=LauncherTheme.Amber;
 
     void BuildFavorites() {
         try {favorites.Load();UpdateFavoriteButton();}
@@ -65,7 +65,7 @@ public sealed partial class Browser {
         favoritesButton.Click+=delegate {ToggleFavorites();};
         favoriteAction.Font=new Font(Font.FontFamily,17);
         favoriteAction.FlatAppearance.BorderSize=0;
-        favoriteAction.FlatAppearance.MouseOverBackColor=Color.FromArgb(255,244,209);
+        ((ActionButton)favoriteAction).Kind=ActionButton.Style.Icon;
         favoriteAction.Click+=delegate {ToggleFavorite(CurrentReplay());};
         list.MouseDown+=(s,e)=>{
             var hit=list.HitTest(e.Location);
@@ -94,7 +94,7 @@ public sealed partial class Browser {
         bool starred=row!=null && favorites.Contains(row.sessionName);
         favoriteAction.Enabled=row!=null;
         favoriteAction.Text=starred?"★":"☆";
-        favoriteAction.ForeColor=starred?StarGold:Color.FromArgb(65,88,115);
+        favoriteAction.ForeColor=starred?StarGold:LauncherTheme.Muted;
         favoriteAction.AccessibleName=starred?"Remove from favorites":"Add to favorites";
         tips.SetToolTip(favoriteAction,favoriteAction.AccessibleName+" (Ctrl+D in the match list)");
     }
@@ -102,7 +102,7 @@ public sealed partial class Browser {
         bool starred=favorites.Contains(item.Name);
         var star=item.SubItems[StarColumn];
         star.Text=starred?"★":"☆";
-        star.ForeColor=starred?StarGold:Color.FromArgb(109,127,149);
+        star.ForeColor=starred?StarGold:LauncherTheme.Dim;
     }
     void ToggleFavorite(Replay row) {
         if(row==null)return;

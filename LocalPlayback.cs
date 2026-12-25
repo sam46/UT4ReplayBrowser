@@ -47,9 +47,9 @@ public sealed partial class Browser {
             ClientSize=new Size(508,239),MaximizeBox=false,MinimizeBox=false,ShowInTaskbar=false};
         var title=new Label {Text=row.friendlyName,UseMnemonic=false,AutoEllipsis=true,Font=new Font(Font,FontStyle.Bold)};
         var message=new Label {Text="Verifying the backup and checking installed map packs…",UseMnemonic=false};
-        var help=new Label {Text="Your regular UT4 profile stays separate. Closing UT4 ends local playback.",ForeColor=Color.FromArgb(65,88,115)};
-        var command=new Button {Text="Copy play command",Enabled=false};
-        var close=new Button {Text="Cancel"};
+        var help=new Label {Text="Your regular UT4 profile stays separate. Closing UT4 ends local playback.",ForeColor=LauncherTheme.Muted};
+        var command=new ActionButton {Text="Copy play command",Enabled=false};
+        var close=new ActionButton {Text="Cancel"};
         title.SetBounds(20,18,468,28);message.SetBounds(20,54,468,62);help.SetBounds(20,121,468,60);
         command.SetBounds(20,187,200,36);close.SetBounds(327,187,161,36);
         window.Controls.AddRange(new Control[]{title,message,help,command,close});
@@ -76,7 +76,7 @@ public sealed partial class Browser {
             } catch(InvalidOperationException) {message.Text="Waiting for UT4 to close…";}
         };
         window.Location=new Point(Left+(Width-window.Width)/2,Top+(Height-window.Height)/2);
-        window.Show(this);UpdateBackupAction();
+        LauncherTheme.Apply(window);window.Show(this);UpdateBackupAction();
         string error=null;
         bool played=false;
         try {

@@ -15,6 +15,11 @@
 !/RetentionTab.cs
 !/UT4Replays.cs
 !/Updates.cs
+!/LauncherStyle.cs
+!/screenshots/
+/screenshots/*
+!/screenshots/replays.png
+!/screenshots/backups.png
 !/.github/
 !/.gitattributes
 !/build-linux.sh

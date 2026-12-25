@@ -9,17 +9,17 @@ using System.Windows.Forms;
 
 public sealed partial class Browser {
     readonly Dictionary<string,MatchDetails> details=new Dictionary<string,MatchDetails>(StringComparer.OrdinalIgnoreCase);
-    readonly ComboBox hostFilter=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList};
-    readonly Button indexButton=new Button {Text="Index list"};
-    readonly Button more=new Button {Text="Scan checkpoints",Enabled=false};
-    readonly Button rosterCopy=new Button {Text="Copy names",Enabled=false};
+    readonly ComboBox hostFilter=new LauncherCombo();
+    readonly Button indexButton=new ActionButton {Text="Index list"};
+    readonly Button more=new ActionButton {Text="Scan checkpoints",Enabled=false};
+    readonly Button rosterCopy=new ActionButton {Text="Copy names",Enabled=false};
     readonly Label indexInfo=new Label {TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
     readonly Label matchTitle=new Label {Font=new Font("Segoe UI",13,FontStyle.Bold),AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
     readonly Label matchHost=new Label {Font=new Font("Segoe UI",10,FontStyle.Bold),AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
     readonly Label matchMode=new Label {AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
     readonly Label rosterTitle=new Label {Font=new Font("Segoe UI",10,FontStyle.Bold),TextAlign=ContentAlignment.MiddleLeft};
     readonly Label coverage=new Label {AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
-    readonly ListBox people=new ListBox {BorderStyle=BorderStyle.None,IntegralHeight=false,ItemHeight=23,HorizontalScrollbar=true};
+    readonly ListBox people=new ListBox {BorderStyle=BorderStyle.None,IntegralHeight=true,ItemHeight=23,HorizontalScrollbar=true};
     readonly ToolTip tips=new ToolTip();
     CancellationTokenSource selection, indexing;
     List<Replay> detailRows;
@@ -47,16 +47,16 @@ public sealed partial class Browser {
     }
     void SetViewButton(RadioButton button,ReplayView view,string name) {
         bool active=currentView==view;
-        Color blue=Color.FromArgb(24,77,153);
+        Color blue=LauncherTheme.Blue;
         button.Checked=active;
         button.AccessibleName=name;
         button.Text=(active && view!=ReplayView.Favorites?"✓  ":"")+name;
-        button.BackColor=active?blue:Color.White;
-        button.ForeColor=active?Color.White:ForeColor;
-        button.FlatAppearance.BorderColor=active?blue:Color.FromArgb(185,198,216);
+        button.BackColor=active?blue:LauncherTheme.Field;
+        button.ForeColor=active?Color.White:LauncherTheme.Muted;
+        button.FlatAppearance.BorderColor=active?blue:LauncherTheme.Line;
         button.FlatAppearance.CheckedBackColor=blue;
-        button.FlatAppearance.MouseOverBackColor=active?blue:Color.FromArgb(228,238,252);
-        button.FlatAppearance.MouseDownBackColor=active?blue:Color.FromArgb(210,226,249);
+        button.FlatAppearance.MouseOverBackColor=active?blue:LauncherTheme.Hover;
+        button.FlatAppearance.MouseDownBackColor=active?blue:LauncherTheme.Line;
     }
     void SwitchView(ReplayView target,List<Replay> incoming=null) {
         // Public responses may update the cache in any view. A delayed personal
@@ -104,7 +104,7 @@ public sealed partial class Browser {
         filter.Items.AddRange(new object[]{"Finished","Live","All matches"});filter.SelectedIndex=0;
         hostFilter.Items.Add("All servers");hostFilter.SelectedIndex=0;
         hint.Text=PlayHint;
-        copy.BackColor=Color.FromArgb(24,77,153);copy.ForeColor=Color.White;copy.FlatStyle=FlatStyle.Flat;
+        ((ActionButton)copy).Kind=ActionButton.Style.Primary;
         foreach(var button in new[]{publicMatches,saved,favoritesButton,mine}) {
             button.Appearance=Appearance.Button;
             button.AutoCheck=false;button.TabStop=true;
@@ -115,7 +115,7 @@ public sealed partial class Browser {
         Place(publicMatches,20,10,184,44,l|t);
         Place(saved,204,10,216,44,l|t);
         count.AutoEllipsis=true;
-        count.ForeColor=Color.FromArgb(65,88,115);
+        count.ForeColor=LauncherTheme.Muted;
         Place(count,437,12,w-890,40,l|r|t);
         Place(favoritesButton,w-442,12,126,40,r|t);
         Place(mine,w-316,12,138,40,r|t);
@@ -133,7 +133,7 @@ public sealed partial class Browser {
         tips.SetToolTip(playerFilter,"Pick a player or type the start of their name to filter the local archive.");
         playerFilter.SelectedIndexChanged+=delegate {if(!drawing && showingSaved) RenderRows();};
         Place(indexInfo,21,103,w-176,28,l|r|t);
-        var legend=new LinkLabel {Text="Status legend",TextAlign=ContentAlignment.MiddleCenter,LinkColor=Color.FromArgb(24,77,153)};
+        var legend=new LinkLabel {Text="Status legend",TextAlign=ContentAlignment.MiddleCenter,LinkColor=LauncherTheme.Link};
         Place(legend,w-140,103,120,28,r|t);
         legend.LinkClicked+=delegate {
             using(var dialog=StatusLegend()) dialog.ShowDialog(this);
@@ -145,7 +145,8 @@ public sealed partial class Browser {
         Place(status,20,h-56,grid-364,42,l|b|r);
         Place(disconnect,panelX-368,h-55,158,38,b|r);
         Place(copy,panelX-202,h-55,188,38,b|r);
-        var panel=new Panel {BackColor=Color.White,BorderStyle=BorderStyle.FixedSingle};
+        var panel=new Panel {BackColor=LauncherTheme.Card};
+        panel.Paint+=(s,e)=>ControlPaint.DrawBorder(e.Graphics,panel.ClientRectangle,LauncherTheme.Line,ButtonBorderStyle.Solid);
         Place(panel,panelX,140,310,h-157,r|t|b);
         int ph=panel.ClientSize.Height;
         Action<Control,int,int,int,int,AnchorStyles> put=(c,x,y,width,height,anc)=>{
@@ -155,7 +156,7 @@ public sealed partial class Browser {
         put(favoriteAction,253,7,44,42,l|t);
         put(matchHost,16,48,278,26,l|t);
         put(matchMode,16,74,278,25,l|t);
-        put(new Label{BackColor=Color.FromArgb(210,220,233)},15,107,278,1,l|t);
+        put(new Label{BackColor=LauncherTheme.Line},15,107,278,1,l|t);
         put(rosterTitle,16,114,278,29,l|t);
         put(people,16,149,277,ph-332,l|t|b);
         put(coverage,16,ph-179,278,78,l|b);
@@ -163,10 +164,10 @@ public sealed partial class Browser {
         put(rosterCopy,175,ph-92,121,36,l|b);
         put(saveMatch,12,ph-49,284,36,l|b);
         saveMatch.Click+=delegate {if(IsSaved(CurrentReplay()))PlayLocal();else BackupSelection();};
-        coverage.ForeColor=indexInfo.ForeColor=Color.FromArgb(65,88,115);
+        coverage.ForeColor=indexInfo.ForeColor=LauncherTheme.Muted;
         people.ForeColor=ForeColor;
         people.Font=new Font("Segoe UI",10.5f);
-        matchHost.ForeColor=Color.FromArgb(24,77,153);
+        matchHost.ForeColor=LauncherTheme.Link;
         tips.SetToolTip(search,"Filter loaded matches by map, player, server, mode or replay ID.");
         tips.SetToolTip(people,"Double-click a name to search this list for that player.");
         tips.SetToolTip(indexButton,"Fetch opening data and the latest checkpoint for unindexed matches. Results stay on this PC.");
@@ -185,16 +186,18 @@ public sealed partial class Browser {
             if(list.Columns.Count!=8) return;
             int width=list.ClientSize.Width;
             bool compact=width<770;
-            list.Columns[0].Width=compact?108:128;
-            list.Columns[2].Width=compact?95:132;
-            list.Columns[3].Width=compact?81:116;
-            list.Columns[4].Width=compact?59:72;
-            list.Columns[5].Width=compact?55:70;
-            list.Columns[6].Width=compact?76:95;
-            list.Columns[1].Width=Math.Max(94,width-22-list.Columns.Cast<ColumnHeader>().Where(c=>c.Index!=1).Sum(c=>c.Width));
+            bool narrow=width<650;
+            list.Columns[0].Width=compact?100:128;
+            list.Columns[2].Width=narrow?95:compact?118:132;
+            list.Columns[3].Width=narrow?79:compact?105:136;
+            list.Columns[4].Width=compact?54:72;
+            list.Columns[5].Width=compact?58:70;
+            list.Columns[6].Width=compact?58:95;
+            list.Columns[7].Width=compact?29:36;
+            list.Columns[1].Width=Math.Max(86,width-list.Columns.Cast<ColumnHeader>().Where(c=>c.Index!=1).Sum(c=>c.Width));
         };
         resize();
-        list.SizeChanged+=delegate {resize();};
+        list.ClientSizeChanged+=delegate {resize();};
         list.ColumnClick+=(s,e)=>{descending=order==e.Column?!descending:e.Column==0 || e.Column>=4;order=e.Column; RenderRows();};
         search.TextChanged+=delegate {RenderRows();};
         filter.SelectedIndexChanged+=delegate {RenderRows();};
@@ -411,7 +414,6 @@ public sealed partial class Browser {
                     r.bIsLive?"LIVE":((int)duration.TotalMinutes)+":"+duration.Seconds.ToString("00"),"",""}) {Tag=r,Name=r.sessionName};
                 if(d==null) PaintAvailability(item);else UpdateRow(item,d);
                 PaintStar(item);
-                if(list.Items.Count%2==1) foreach(ListViewItem.ListViewSubItem cell in item.SubItems) cell.BackColor=Color.FromArgb(237,243,251);
                 list.Items.Add(item);
                 if(r.sessionName==old)item.Selected=true;
             }

@@ -17,8 +17,8 @@ sealed class NamePicker : Panel {
     public string[] Names {get{return selected.OrderBy(s=>s,StringComparer.OrdinalIgnoreCase).ToArray();}}
     public NamePicker(string label) {
         title=label;Size=new Size(440,196);
-        var add=new Button {Text="Add exact"};
-        var clear=new Button {Text="Clear"};
+        var add=new ActionButton {Text="Add exact"};
+        var clear=new ActionButton {Text="Clear"};
         heading.SetBounds(0,0,300,30);
         clear.SetBounds(360,0,80,29);clear.Anchor=AnchorStyles.Top|AnchorStyles.Right;
         query.SetBounds(0,36,324,27);query.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
@@ -64,14 +64,14 @@ sealed class NamePicker : Panel {
 public sealed partial class Browser {
     readonly TabPage retentionPage=new TabPage("Retention");
     readonly NamePicker serverNames=new NamePicker("Servers"),playerNames=new NamePicker("Players");
-    readonly ComboBox logic=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList};
-    readonly ComboBox grace=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList};
-    readonly Button clearRule=new Button {Text="Clear active rule  ×",Visible=false};
-    readonly Button applyRule=new Button {Text="Enable retention"};
-    readonly Button disableRule=new Button {Text="Disable retention"};
+    readonly ComboBox logic=new LauncherCombo();
+    readonly ComboBox grace=new LauncherCombo();
+    readonly Button clearRule=new ActionButton {Text="Clear active rule  ×",Visible=false};
+    readonly Button applyRule=new ActionButton {Text="Enable retention"};
+    readonly Button disableRule=new ActionButton {Text="Disable retention"};
     readonly Label ruleState=new Label {AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
     readonly Label previewCounts=new Label {TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
-    readonly ListView preview=new ListView {View=View.Details,FullRowSelect=true,ShowItemToolTips=true,HideSelection=false};
+    readonly ListView preview=new ReplayTable {View=View.Details,FullRowSelect=true,ShowItemToolTips=true,HideSelection=false};
     readonly Dictionary<string,string> retentionNotes=new Dictionary<string,string>();
     MatchRule searchRule;
     Retention policy;
@@ -91,15 +91,15 @@ public sealed partial class Browser {
             int width=retentionPage.ClientSize.Width;
             serverNames.Width=(width-64)*2/5;
             playerNames.Left=serverNames.Right+20;playerNames.Width=width-22-playerNames.Left;
-            preview.Columns[4].Width=Math.Max(100,preview.ClientSize.Width-770);
+            preview.Columns[4].Width=Math.Max(100,preview.ClientSize.Width-745);
         };
         logic.Items.AddRange(new object[]{"Match server OR player","Match server AND player"});logic.SelectedIndex=0;
         grace.Items.AddRange(new object[]{"After 24 hours","After 7 days","Immediately"});grace.SelectedIndex=0;
-        put(logic,22,315,239,30,L);
-        var use=new Button {Text="Search saved"};
-        var current=new Button {Text="Search current list"};
-        put(use,274,311,147,35,L);
-        put(current,431,311,168,35,L);
+        put(logic,22,315,208,30,L);
+        var use=new ActionButton {Text="Search saved"};
+        var current=new ActionButton {Text="Search current list"};
+        put(use,242,311,135,35,L);
+        put(current,389,311,160,35,L);
         put(new Label {Text="Delete other matches",TextAlign=ContentAlignment.MiddleRight},w-387,311,179,34,R);
         put(grace,w-198,315,176,30,R);
         put(previewCounts,22,352,w-44,30,W);
@@ -108,14 +108,11 @@ public sealed partial class Browser {
         preview.Columns.Add("Server",155);preview.Columns.Add("Players",180);preview.Columns.Add("Active policy",155);
         resize();
         retentionPage.SizeChanged+=delegate {resize();};
+        preview.ClientSizeChanged+=delegate {resize();};
         put(new Label {Text="Unknown details stay safe. Search never changes what you keep.",TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true},22,h-66,w-461,48,AnchorStyles.Left|AnchorStyles.Bottom|AnchorStyles.Right);
         put(disableRule,w-426,h-62,182,40,B);
         put(applyRule,w-232,h-62,210,40,B);
-        applyRule.FlatStyle=FlatStyle.Flat;
-        applyRule.EnabledChanged+=delegate {
-            applyRule.BackColor=applyRule.Enabled?Color.FromArgb(24,77,153):Color.FromArgb(222,229,238);
-            applyRule.ForeColor=applyRule.Enabled?Color.White:ForeColor;
-        };
+        ((ActionButton)applyRule).Kind=ActionButton.Style.Primary;
         applyRule.Enabled=false;
         serverNames.Changed=playerNames.Changed=DrawPreview;
         logic.SelectedIndexChanged+=delegate {DrawPreview();};
@@ -141,7 +138,7 @@ public sealed partial class Browser {
         ruleState.Text=active==null?(policy.LoadError?"Could not read policy. Retention is off.":"Retention is off. All saved matches are kept.") :
             "Keeping "+active.Summary()+"   ·   Remove others "+(active.GraceHours==0?"immediately":"after "+active.GraceHours+" hours");
         tips.SetToolTip(ruleState,ruleState.Text+"   ·   "+archive);
-        ruleState.ForeColor=active==null?ForeColor:Color.FromArgb(149,63,12);
+        ruleState.ForeColor=active==null?ForeColor:LauncherTheme.Amber;
         applyRule.Text=active==null?"Enable retention…":"Update retention…";disableRule.Enabled=active!=null;
     }
     void RefreshPreview() {
@@ -166,7 +163,7 @@ public sealed partial class Browser {
                     row.LocalTime.ToString("MMM d  HH:mm"),row.friendlyName,d==null?"":d.Host,
                     d==null?"":String.Join(", ",d.Players),note??""});
                 item.ToolTipText=item.SubItems[4].Text+"  "+row.sessionName;
-                if(verdict==Verdict.Exclude)item.ForeColor=Color.FromArgb(163,54,13);
+                if(verdict==Verdict.Exclude)item.ForeColor=LauncherTheme.Red;
                 preview.Items.Add(item);
             }
             previewCounts.Text=String.Format("Saved preview    ·    {0} keep    ·    {1} remove    ·    {2} unknown (kept)       {3}",keep,remove,unknown,LibraryStatus());

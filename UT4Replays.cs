@@ -63,13 +63,13 @@ public sealed partial class Browser : Form {
     static readonly string Cache = Path.Combine(Platform.Data, "replay-list.cache.json");
     static readonly HttpClient Client = NetworkActivity.Client(25,2);
     readonly TextBox search = new TextBox();
-    readonly ComboBox filter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-    readonly ListView list = new ListView { View = View.Details, FullRowSelect = true, MultiSelect = false,
-        HideSelection = false, HeaderStyle = ColumnHeaderStyle.Nonclickable, BorderStyle = BorderStyle.FixedSingle };
+    readonly ComboBox filter = new LauncherCombo();
+    readonly ListView list = new ReplayTable { View = View.Details, FullRowSelect = true, MultiSelect = false,
+        HideSelection = false, HeaderStyle = ColumnHeaderStyle.Nonclickable, BorderStyle = BorderStyle.None };
     readonly Label count = new Label { TextAlign = ContentAlignment.MiddleLeft };
     readonly Label status = new Label { TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
-    readonly Button copy = new Button { Text = "Copy play command", Enabled = false };
-    readonly Button recent = new Button { Text = "Refresh public" };
+    readonly Button copy = new ActionButton { Text = "Copy play command", Enabled = false };
+    readonly Button recent = new ActionButton { Text = "Refresh public" };
     readonly RadioButton publicMatches = new RadioButton();
     readonly RadioButton saved = new RadioButton();
     readonly RadioButton mine = new RadioButton();
@@ -121,24 +121,23 @@ public sealed partial class Browser : Form {
         Font = new Font("Segoe UI", 10);
         AutoScaleMode = AutoScaleMode.Font;
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(245,247,250);
-        ForeColor = Color.FromArgb(24,38,60);
-        ClientSize = new Size(900,650);
-        MinimumSize = new Size(830,675);
+        BackColor=LauncherTheme.Background;
+        ForeColor=LauncherTheme.Ink;
+        MinimumSize=new Size(1024,675);
+        var work=Screen.FromControl(this).WorkingArea;
+        ClientSize=new Size(Math.Min(1390,work.Width-28),Math.Min(820,work.Height-54));
         browsePage.BackColor = backupPage.BackColor = updatesPage.BackColor = BackColor;
         retentionPage.BackColor=BackColor;
         tabs.TabPages.AddRange(new[] { browsePage, backupPage, retentionPage, updatesPage });
-        Controls.Add(tabs);
-        tabs.CreateControl();
+        SetupShell();
         backupPage.Bounds = browsePage.Bounds = tabs.DisplayRectangle;
         SetupBackups();
-        MinimumSize=new Size(1024,675);
-        ClientSize=new Size(Math.Min(1210,Screen.FromControl(this).WorkingArea.Width-28),Math.Min(736,Screen.FromControl(this).WorkingArea.Height-54));
         PerformLayout();
         BuildBrowser();
         retentionPage.Bounds=tabs.DisplayRectangle;
         BuildRetention();
         BuildUpdates();
+        LauncherTheme.Apply(tabs);
         SetupNetwork();
         Disposed+=delegate { if(library!=null) library.Dispose(); };
         Shown += async delegate {
