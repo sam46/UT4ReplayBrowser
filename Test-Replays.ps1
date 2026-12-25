@@ -63,6 +63,10 @@ try {
         if (!$match) {throw 'No known player and host found while hidden'}
         $ui.Show()
         $type.GetField('saved',$flags).GetValue($ui).PerformClick()
+        $list.Items[0].Selected=$true
+        [Windows.Forms.Application]::DoEvents()
+        $play=$type.GetField('saveMatch',$flags).GetValue($ui)
+        if (!$play.Enabled -or $play.Text -ne 'Play locally') {throw 'Missing local playback action'}
         $picker=$type.GetField('playerFilter',$flags).GetValue($ui)
         $picker.SelectedItem=$match.Players[0]
         $search.Text=$match.Players[0]+' '+$match.Host

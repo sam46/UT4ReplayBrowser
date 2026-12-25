@@ -236,7 +236,7 @@ public sealed partial class Browser {
         showingSaved=true;rows=localRows;source="Saved matches";
         selectedID=null;
         copy.Text="Open match folder";
-        hint.Text="Double-click a saved match to open its folder. Search works offline.";
+        hint.Text="Double-click a saved match to play it locally.";
         drawing=true;
         try {
             filter.SelectedIndex=0;filter.Visible=false;playerFilter.Visible=true;

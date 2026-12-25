@@ -37,12 +37,23 @@ Windows also runs [Test-Replays.ps1](Test-Replays.ps1) to check replay commands 
 | `UT4_TEST_LIBRARY` | Opens a hidden window and searches an existing local archive. Requires an indexed match with a recognized player and server. Backup and retention actions stay disabled during the check. |
 | `UT4_TEST_RENDER` | Contacts the public replay service and renders the UI. Use an existing cached listing for this live check. |
 
+## Local playback
+
+Each session opens a single finished recording on a random IPv4 loopback port. The HTTP service uses a random path and an alias for the replay ID. It serves the archived header, the original chunk timings and byte ranges, and the saved checkpoints. UT4 requires a 204 response for viewer updates. No replay requests are forwarded to the cloud.
+
+The launcher uses `-saveddirsuffix=UT4ReplayBrowser`. It writes the loopback URL to the separate profile, stages copies of installed packages, and restores the previous profile configuration when UT4 exits. The regular `Saved` folder is read-only to the launcher. The game can still use its own network services.
+
+On Windows the browser waits for the menu log entry and posts console key events to the foreground window of the launched process. Only a generated `demoplay` command is sent. Copying the command cancels pending automation. On Linux use the manual console command.
+
+The offline suite checks the HTTP protocol, seeking, profile restoration, listener shutdown and retention during playback. For an end-to-end check with UT4 installed, play an unlisted local replay, seek both ways, close UT4 and check that the listener and temporary packages are gone.
+
 ## Source files
 
 | Area | Files |
 | --- | --- |
 | HTTP transfer tracking and the tab-bar indicator | [NetworkActivity.cs](NetworkActivity.cs) |
 | Local archive indicators and cloud header checks | [ReplayAvailability.cs](ReplayAvailability.cs) |
+| Playback dialog, isolated game launch and local HTTP service | [LocalPlayback.cs](LocalPlayback.cs), [PlaybackProfile.cs](PlaybackProfile.cs), [LocalReplayServer.cs](LocalReplayServer.cs) |
 | Windows Forms browser and platform paths | [UT4Replays.cs](UT4Replays.cs), [Platform.cs](Platform.cs) |
 | Replay parsing, match details and local indexing | [MatchDetails.cs](MatchDetails.cs), [MatchPanel.cs](MatchPanel.cs), [LibraryIndex.cs](LibraryIndex.cs) |
 | Backup UI, preview, filters and downloads | [BackupTab.cs](BackupTab.cs), [BackupControls.cs](BackupControls.cs), [BackupPreview.cs](BackupPreview.cs), [BackupFilters.cs](BackupFilters.cs), [ReplayArchive.cs](ReplayArchive.cs) |

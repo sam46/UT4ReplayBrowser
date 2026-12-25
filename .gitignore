@@ -23,3 +23,6 @@
 !/BackupPreview.cs
 !/NetworkActivity.cs
 !/ReplayAvailability.cs
+!/LocalReplayServer.cs
+!/PlaybackProfile.cs
+!/LocalPlayback.cs

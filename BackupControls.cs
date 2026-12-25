@@ -176,10 +176,19 @@ public sealed partial class Browser {
     Replay CurrentReplay() {return list.SelectedItems.Count==1?(Replay)list.SelectedItems[0].Tag:null;}
     void UpdateBackupAction() {
         var row=CurrentReplay();
-        bool savedHere=showingSaved || (row!=null && savedIDs.Contains(row.sessionName));
-        saveMatch.Text=row==null?"Back up this match":savedHere?"Already backed up":row.bIsLive?"Waiting for match to finish":
+        bool savedHere=IsSaved(row);
+        bool local=showingSaved || savedHere;
+        saveMatch.FlatStyle=local?FlatStyle.Flat:FlatStyle.Standard;
+        saveMatch.BackColor=local?Color.FromArgb(24,77,153):SystemColors.Control;
+        saveMatch.ForeColor=local?Color.White:ForeColor;
+        saveMatch.UseVisualStyleBackColor=!local;
+        copy.BackColor=showingSaved?SystemColors.Control:Color.FromArgb(24,77,153);
+        copy.ForeColor=showingSaved?ForeColor:Color.White;
+        tips.SetToolTip(saveMatch,local?"Play the backup in a separate UT4 session. Shift-click to choose the UT4 executable.":
+            "Save this finished match regardless of backup filters. Retention still applies.");
+        saveMatch.Text=local?(playbackWindow==null?"Play locally":"Playback controls…"):row==null?"Back up this match":row.bIsLive?"Waiting for match to finish":
             manualID==row.sessionName?"Saving this match…":"Back up this match";
-        saveMatch.Enabled=row!=null && !savedHere && !row.bIsLive && manualID==null &&
+        saveMatch.Enabled=savedHere || row!=null && !row.bIsLive && manualID==null &&
             (cancellation==null || !cancellation.IsCancellationRequested);
     }
     void BackupSelection() {

@@ -127,9 +127,12 @@ public sealed class Retention {
             Directory.CreateDirectory(Path.GetDirectoryName(marker));
             // Rename first so the catalog never exposes a partially removed replay.
             string staged=Path.Combine(Path.GetDirectoryName(path),".removing-"+Guid.NewGuid().ToString("N"));
-            ReplayArchive.Atomic(marker,Encoding.UTF8.GetBytes("removed"));
-            try { Directory.Move(path,staged); }
-            catch {File.Delete(marker);throw;}
+            lock(LocalReplayServer.Playing) {
+                if(LocalReplayServer.Playing.Contains(path)) {note="Protected · playing locally";return false;}
+                ReplayArchive.Atomic(marker,Encoding.UTF8.GetBytes("removed"));
+                try { Directory.Move(path,staged); }
+                catch {File.Delete(marker);throw;}
+            }
             try {
                 foreach(string relative in files) File.Delete(Path.Combine(staged,relative));
                 foreach(string sub in new[]{"events","checkpoints"}) Directory.Delete(Path.Combine(staged,sub),false);

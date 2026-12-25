@@ -120,6 +120,8 @@ public sealed partial class Browser {
         var menu=new ContextMenuStrip();
         menu.Items.Add(trayStatus);
         menu.Items.Add("Show replay browser",null,delegate { RestoreWindow(); });
+        var playbackItem=menu.Items.Add("Playback controls…",null,delegate {if(playbackWindow!=null)ShowPlayback();});
+        menu.Opening+=delegate {playbackItem.Visible=playbackWindow!=null;};
         menu.Items.Add("Backup settings",null,delegate { tabs.SelectedTab=backupPage; RestoreWindow(); });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(trayOnce);
@@ -151,6 +153,12 @@ public sealed partial class Browser {
         };
         Resize+=delegate {if (WindowState==FormWindowState.Minimized && tray.Visible) Hide();};
         FormClosing+=delegate(object sender,FormClosingEventArgs e) {
+            if(playbackWindow!=null && e.CloseReason==CloseReason.UserClosing) {
+                e.Cancel=true;
+                if(Platform.Windows && !exiting)Hide();
+                else {exiting=false;ShowPlayback();}
+                return;
+            }
             if (Platform.Windows && !exiting && e.CloseReason==CloseReason.UserClosing && cancellation!=null) {
                 e.Cancel=true; Hide(); return;
             }

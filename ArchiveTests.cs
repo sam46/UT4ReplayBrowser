@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -42,7 +43,9 @@ sealed class ArchiveTests : HttpMessageHandler {
                 byte[] data;
                 if (path.EndsWith("/replay.header")) {
                     r.StatusCode=headerStatus;
-                    data=new byte[24]; if(!invalidHeader) BitConverter.GetBytes(0x2CF5A13D).CopyTo(data,0);data[12]=2;
+                    var redirect=Encoding.ASCII.GetBytes("TestMap.pak \n900150983cd24fb0d6963f7d28e17f72\0");
+                    data=new byte[24+redirect.Length]; if(!invalidHeader) BitConverter.GetBytes(0x2CF5A13D).CopyTo(data,0);data[12]=2;
+                    redirect.CopyTo(data,24);
                 } else if (path.Contains("/file/stream.")) {
                     int n=Int32.Parse(path.Substring(path.Length-1));
                     r.Headers.Add("NumChunks","2");r.Headers.Add("Time","2000");
@@ -174,6 +177,66 @@ sealed class ArchiveTests : HttpMessageHandler {
         }
         Console.WriteLine("Cloud header checks passed for available, missing, malformed, denied and busy responses.");
     }
+    static async Task TestPlayback(string root) {
+        string url;
+        var profileRoot=Path.Combine(root,"game");
+        var config=Path.Combine("Config",Platform.Windows?"WindowsNoEditor":"LinuxNoEditor","Engine.ini");
+        string normal=Path.Combine(profileRoot,"Saved",config);
+        string isolated=Path.Combine(profileRoot,"Saved_UT4ReplayBrowser",config);
+        Directory.CreateDirectory(Path.GetDirectoryName(normal));
+        File.WriteAllText(normal,"original");
+        using(var server=new LocalReplayServer(root,A))
+        using(var client=new HttpClient(new HttpClientHandler{UseProxy=false})) {
+            url=server.Url;
+            var pak=Path.Combine("Paks","DownloadedPaks","NCStockWeapons-WindowsNoEditor.pak");
+            var source=Path.Combine(profileRoot,"Saved",pak);
+            var staged=Path.Combine(profileRoot,"Saved_UT4ReplayBrowser",pak);
+            Directory.CreateDirectory(Path.GetDirectoryName(source));
+            File.WriteAllText(source,"installed");
+            string map=Path.Combine(Path.GetDirectoryName(source),"TestMap.pak");
+            string overrideMap=Path.Combine(Path.GetDirectoryName(staged),"TestMap.pak");
+            File.WriteAllText(map,"wrong version");
+            using(var profile=new PlaybackProfile(profileRoot,server)) {
+                Check(File.ReadAllText(isolated).Contains(url) && File.ReadAllText(normal)=="original","isolated game settings");
+                if(Platform.Windows)Check(File.ReadAllText(staged)=="installed","staging package");
+                Check(profile.Missing.Single().Contains("different version") && !File.Exists(overrideMap),"wrong map version staged");
+            }
+            Check(!File.Exists(isolated) && !File.Exists(staged) && File.ReadAllText(source)=="installed","temporary files left behind");
+            File.WriteAllText(isolated,"previous");
+            File.Copy(source,staged);
+            File.WriteAllBytes(overrideMap,Encoding.ASCII.GetBytes("abc"));
+            using(var profile=new PlaybackProfile(profileRoot,server))Check(profile.Missing.Count==0,"matching map override");
+            Check(File.ReadAllText(isolated)=="previous" && File.ReadAllText(normal)=="original" &&
+                File.ReadAllText(staged)=="installed" && File.ReadAllText(overrideMap)=="abc" && File.ReadAllText(map)=="wrong version",
+                "restore settings and preserve existing packages");
+            var listed=Replay.Parse(await client.GetStringAsync(url+"replay?app=UnrealTournament")).Single();
+            Check(server.Alias!=A && listed.sessionName==server.Alias && server.Command=="demoplay "+server.Alias,"local alias");
+            string route=url+"replay/"+server.Alias+"/";
+            using(var start=await client.PostAsync(route+"startDownloading?user=",new ByteArrayContent(new byte[0]))) {
+                var data=new JavaScriptSerializer().DeserializeObject(await start.Content.ReadAsStringAsync()) as System.Collections.Generic.Dictionary<string,object>;
+                Check(server.Started && (int)data["numChunks"]==2 && (int)data["time"]==2000,"local session");
+                using(var viewer=await client.PostAsync(route+"viewer/"+data["viewerId"]+"?final=false",new ByteArrayContent(new byte[0])))
+                    Check(viewer.StatusCode==HttpStatusCode.NoContent,"UE4 viewer heartbeat must return 204");
+            }
+            Check((await client.GetByteArrayAsync(route+"file/replay.header")).SequenceEqual(server.Header),"local header");
+            using(var chunk=await client.GetAsync(route+"file/stream.1")) {
+                Check(chunk.Headers.GetValues("MTime1").Single()=="1000" && chunk.Headers.GetValues("MTime2").Single()=="2000" &&
+                    (await chunk.Content.ReadAsByteArrayAsync()).SequenceEqual(new byte[]{1,2,3}),"local stream offsets");
+            }
+            Check((await client.GetByteArrayAsync(route+"file/stream.0"))[0]==0 && server.Streaming,"rewind");
+            Check((await client.GetStringAsync(route+"event?group=checkpoint")).Contains(A) &&
+                (await client.GetByteArrayAsync(url+"event/"+A))[0]==0x2c,"local checkpoint");
+            foreach(string bad in new[]{new Uri(url).GetLeftPart(UriPartial.Authority)+"/replay",url+"replay/"+A+"/file/replay.header",
+                route+"file/stream.2",route+"file/stream.-1",url+"match.json"})
+                using(var denied=await client.GetAsync(bad))Check(denied.StatusCode==HttpStatusCode.NotFound,"unexpected access");
+            using(var denied=await client.DeleteAsync(route))Check(denied.StatusCode==HttpStatusCode.NotFound,"read-only server");
+        }
+        using(var socket=new System.Net.Sockets.TcpClient()) {
+            try {socket.Connect(IPAddress.Loopback,new Uri(url).Port);throw new Exception("playback listener left running");}
+            catch(System.Net.Sockets.SocketException) {}
+        }
+        Console.WriteLine("Local playback, seeking, isolation, request limits and cleanup passed.");
+    }
     static async Task Test(string root) {
         MatchReader.Cache=Path.Combine(root,"details");
         await TestNetwork();
@@ -184,6 +247,7 @@ sealed class ArchiveTests : HttpMessageHandler {
         await worker.Run(null,true);
         Check(server.polls==1 && server.files==5 && ReplayArchive.ReadMatches(root).Count==1,File.ReadAllText(Path.Combine(root,"backup.log")));
         var first=Path.Combine(root,"Matches",A);
+        await TestPlayback(root);
         Check(File.ReadAllBytes(Path.Combine(first,A+".demo")).Length==6,"stream length");
         using (var input=new BinaryReader(File.OpenRead(Path.Combine(first,"events","event0")))) {
             int count=input.ReadInt32();
@@ -335,7 +399,14 @@ sealed class ArchiveTests : HttpMessageHandler {
         string header=Path.Combine(path,A+".header");
         var bytes=File.ReadAllBytes(header);File.AppendAllText(header,"change");
         Check(!engine.Inspect(row,d,CancellationToken.None,out note) && note.StartsWith("Protected"),"checksum protection");
+        try {
+            using(var damaged=new LocalReplayServer(root,A))throw new Exception("playback accepted damaged header");
+        } catch(InvalidDataException) {}
         File.WriteAllBytes(header,bytes);
+        using(var playing=new LocalReplayServer(root,A)) {
+            Check(!engine.Inspect(row,d,CancellationToken.None,out note) && note.Contains("playing locally") &&
+                Directory.Exists(path) && !engine.Skipped(A),"retention removed a playing match");
+        }
         var removed=new ManualResetEventSlim();
         var job=new LibraryIndex(root,update=>{if(update.Removed.Contains(A)) removed.Set();},engine);
         Check(removed.Wait(6000),"automatic retention after grace");

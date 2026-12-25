@@ -2,8 +2,7 @@
 
 Find, search and back up Unreal Tournament 4 replays for build 3525360. You can browse matches with the game closed. Playback requires UT4.
 
-**note**: I haven't yet found a way to play back a locally saved match once it's no longer available on the original cloud server.
-That's a work in progress still.
+**Local playback** works in builds with the **Play locally** button. Older releases require the original cloud recording. If the button is missing, [build from source](DEVELOPMENT.md#build-and-test) or use a release that includes local playback.
 
 ## Download and run
 
@@ -27,6 +26,11 @@ tar -xzf UT4ReplayBrowser-linux-x64.tar.gz
 
 Both builds are unsigned. [SHA-256 checksums](https://github.com/sam46/UT4ReplayBrowser/releases/latest/download/SHA256SUMS.txt) · [All releases](https://github.com/sam46/UT4ReplayBrowser/releases) · [Developer guide](DEVELOPMENT.md)
 
+### Play a backup
+
+Close UT4, open **Saved matches** and double-click a match. You can also select **Play locally** on any match marked **On disk**. The browser starts UT4 with a separate profile and serves the recording from your computer, even if the cloud copy is gone. If a map or mod version differs, put a matching copy in the playback folder shown in the warning and retry.
+
+On Windows, leave UT4 in front while it starts. On Linux, or if automatic playback stalls, use **Copy play command** in the **Local replay** window, press `~` in UT4, paste and press Enter. Close UT4 to end the session. Shift-click **Play locally** to change the game executable.
 
 ### Replay status legend
 

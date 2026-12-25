@@ -109,7 +109,7 @@ public sealed partial class Browser {
         more.Text="Check cloud";
         more.Enabled=selectedID!=null && cloudScan==null;
         if(cloudScan==null) hint.Text=selectedID==null?
-            "All matches here are saved locally. Not listed does not mean expired.":AvailabilityHint(selectedID);
+            "Double-click a match to play its local backup. Unlisted matches may still be online.":AvailabilityHint(selectedID);
     }
     void RefreshAvailability() {
         if(order==6 && cloudScan==null) {RenderRows();return;}

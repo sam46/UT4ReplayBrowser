@@ -83,8 +83,7 @@ public sealed partial class Browser {
         put(more,12,ph-92,157,36,l|b);
         put(rosterCopy,175,ph-92,121,36,l|b);
         put(saveMatch,12,ph-49,284,36,l|b);
-        saveMatch.Click+=delegate {BackupSelection();};
-        tips.SetToolTip(saveMatch,"Save this finished match regardless of backup filters. Retention still applies.");
+        saveMatch.Click+=delegate {if(IsSaved(CurrentReplay()))PlayLocal();else BackupSelection();};
         coverage.ForeColor=indexInfo.ForeColor=Color.FromArgb(65,88,115);
         people.ForeColor=ForeColor;
         people.Font=new Font("Segoe UI",10.5f);
@@ -120,7 +119,7 @@ public sealed partial class Browser {
         filter.SelectedIndexChanged+=delegate {RenderRows();};
         hostFilter.SelectedIndexChanged+=delegate {if(!drawing) RenderRows();};
         list.SelectedIndexChanged+=delegate {if(!drawing) SelectMatch();};
-        list.ItemActivate+=delegate {CopySelection();};
+        list.ItemActivate+=delegate {if(showingSaved)PlayLocal();else CopySelection();};
         copy.Click+=delegate {CopySelection();};
         disconnect.Click+=delegate {if(showingSaved) CheckCloud(true);else CopyText("disconnect");};
         recent.Click+=async delegate {await RefreshList(null);};
