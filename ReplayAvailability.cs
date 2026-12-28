@@ -106,8 +106,7 @@ public sealed partial class Browser {
         disconnect.Text=cloudScan==null?"Check cloud list":"Stop checking";
         disconnect.Enabled=cloudScan!=null || list.Items.Count>0;
         tips.SetToolTip(disconnect,"Check the replay header for each filtered row. Only headers are requested.");
-        more.Text="Check cloud";
-        more.Enabled=selectedID!=null && cloudScan==null;
+        detailAction.Enabled=selectedID!=null && cloudScan==null;
         if(cloudScan!=null)return;
         if(selectedID!=null && (!sourcePlugin || cloudResults.ContainsKey(selectedID)))hint.Text=AvailabilityHint(selectedID);
         else if(sourcePlugin)hint.Text="Double-click to copy a local command. Paste in UT4 with ~ and Ctrl+V, then press Enter. Keep the browser running.";

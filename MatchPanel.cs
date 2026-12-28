@@ -11,8 +11,7 @@ public sealed partial class Browser {
     readonly Dictionary<string,MatchDetails> details=new Dictionary<string,MatchDetails>(StringComparer.OrdinalIgnoreCase);
     readonly ComboBox hostFilter=new LauncherCombo();
     readonly Button indexButton=new ActionButton {Text="Index list"};
-    readonly Button more=new ActionButton {Text="Scan checkpoints",Enabled=false};
-    readonly Button rosterCopy=new ActionButton {Text="Copy names",Enabled=false};
+    readonly Button detailAction=new ActionButton {Visible=false};
     readonly Label indexInfo=new Label {TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
     readonly Label matchTitle=new Label {Font=new Font("Segoe UI",13,FontStyle.Bold),AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
     readonly Label matchHost=new Label {Font=new Font("Segoe UI",10,FontStyle.Bold),AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
@@ -157,10 +156,9 @@ public sealed partial class Browser {
         put(matchMode,16,74,278,25,l|t);
         put(new Label{BackColor=LauncherTheme.Line},15,107,278,1,l|t);
         put(rosterTitle,16,114,278,29,l|t);
-        put(people,16,149,277,ph-332,l|t|b);
-        put(coverage,16,ph-179,278,78,l|b);
-        put(more,12,ph-92,157,36,l|b);
-        put(rosterCopy,175,ph-92,121,36,l|b);
+        put(people,16,149,277,ph-289,l|t|b);
+        put(coverage,16,ph-136,278,78,l|b);
+        put(detailAction,12,ph-92,284,36,l|b);
         put(saveMatch,12,ph-49,284,36,l|b);
         saveMatch.Click+=delegate {if(IsSaved(CurrentReplay()))PlayLocal();else BackupSelection();};
         coverage.ForeColor=indexInfo.ForeColor=LauncherTheme.Muted;
@@ -213,13 +211,7 @@ public sealed partial class Browser {
         saved.Click+=delegate {if(!showingSaved || requestingMine)ReadArchive();};
         mine.Click+=async delegate {await MyMatches();};
         indexButton.Click+=delegate {IndexList();};
-        more.Click+=delegate {if(showingSaved) CheckCloud(false);else SelectMatch(true);};
-        rosterCopy.Click+=delegate {
-            var d=Find(selectedID);
-            if(d==null || d.Players.Count==0) return;
-            try { Clipboard.SetText(String.Join(Environment.NewLine,d.Players));status.Text="Player names copied."; }
-            catch(System.Runtime.InteropServices.ExternalException) {status.Text="Clipboard busy. Try again.";}
-        };
+        detailAction.Click+=delegate {if(showingSaved)CheckCloud(false);else SelectMatch(true);};
         people.DoubleClick+=delegate {
             var d=Find(selectedID);
             if(d!=null && people.SelectedIndex>=0 && people.SelectedIndex<d.Players.Count)
@@ -256,6 +248,17 @@ public sealed partial class Browser {
         else if(indexing==null)
             indexInfo.Text=details.Count+" of "+rows.Count+" indexed    •    Search by map, player, server or mode. Select a match for details.";
     }
+    void ShowDetailAction(bool retry=false) {
+        bool visible=showingSaved || retry;
+        detailAction.Visible=visible;
+        if(visible) {
+            detailAction.Text=showingSaved?"Check cloud":"Retry";
+            detailAction.Enabled=retry || (selectedID!=null && cloudScan==null);
+            tips.SetToolTip(detailAction,showingSaved?"Check this match’s replay header on the server.":"Try loading this match again.");
+        }
+        coverage.Top=(visible?detailAction.Top:saveMatch.Top)-coverage.Height-9;
+        people.Height=coverage.Top-people.Top-4;
+    }
     void ShowMatch(Replay row,MatchDetails d) {
         people.Items.Clear();
         ShowStar(row);
@@ -265,10 +268,7 @@ public sealed partial class Browser {
         tips.SetToolTip(matchHost,d==null?"":d.Evidence+"   "+d.Host);
         matchMode.Text=d==null?"":(d.Mode.Length>0?d.Mode:"Mode unknown")+"   ·   "+row.LocalTime.ToString("MMM d, HH:mm");
         rosterTitle.Text=d==null?"":"Players  "+d.Players.Count+"      Bots  "+d.Bots.Count;
-        rosterCopy.Enabled=d!=null && d.Players.Count>0;
-        more.Text="Scan checkpoints";
-        more.Enabled=d!=null && !showingSaved && d.Coverage!="Full recording" && d.Coverage!="All checkpoints";
-        tips.SetToolTip(more,showingSaved?"Request only the selected match’s replay header from the server.":"Check intermediate snapshots for players who joined and left between samples.");
+        ShowDetailAction();
         AvailabilityActions();
         if(d==null) {coverage.Text=row==null?"Select a match to see the server and roster.":"Reading replay data…";return;}
         foreach(string name in d.Players) people.Items.Add(name);
@@ -299,11 +299,11 @@ public sealed partial class Browser {
         if(row.sessionName==selectedID) ShowMatch(row,d);
         IndexLabel();
     }
-    async void SelectMatch(bool deep=false) {
+    async void SelectMatch(bool retry=false) {
         var row=list.SelectedItems.Count==1?(Replay)list.SelectedItems[0].Tag:null;
         UpdateBackupAction();
         string id=row==null?null:row.sessionName;
-        if(!deep && selectedID==id && id!=null) return;
+        if(!retry && selectedID==id && id!=null) return;
         if(selection!=null) selection.Cancel();
         selectedID=id;
         var d=Find(id);
@@ -312,19 +312,17 @@ public sealed partial class Browser {
             if(row!=null && d==null) coverage.Text="Waiting for the background index. Results appear automatically.";
             return;
         }
-        if(row==null || offlineTest || (!deep && d!=null && d.Coverage!="Opening sample")) return;
-        bool local=showingSaved;
+        if(row==null || offlineTest || (d!=null && d.Coverage!="Opening sample")) return;
         string folderPath=archive;
         var cts=selection=new CancellationTokenSource();
-        if(deep) {coverage.Text="Reading checkpoints… Select another match to cancel.";more.Enabled=false;}
         try {
             await Task.Delay(170,cts.Token);
-            var result=await Task.Run(()=>MatchReader.Read(row,folderPath,local,deep,cts.Token));
+            var result=await Task.Run(()=>MatchReader.Read(row,folderPath,false,false,cts.Token));
             if(!IsDisposed && !cts.IsCancellationRequested) RememberDetails(row,result);
         } catch(Exception) {
             if(!IsDisposed && !cts.IsCancellationRequested) {
                 coverage.Text="Could not read this replay. It may have expired or the service may be busy.";
-                more.Enabled=true; more.Text="Retry";
+                ShowDetailAction(true);
             }
         } finally {if(selection==cts)selection=null;cts.Dispose();}
     }
