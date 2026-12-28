@@ -41,7 +41,34 @@ Windows also runs [Test-Replays.ps1](Test-Replays.ps1) to check replay commands 
 
 Each session opens a single finished recording on a random IPv4 loopback port. The HTTP service uses a random path and an alias for the replay ID. It serves the archived header, the original chunk timings and byte ranges, and the saved checkpoints. UT4 requires a 204 response for viewer updates. No replay requests are forwarded to the cloud.
 
-The launcher uses `-saveddirsuffix=UT4ReplayBrowser`. It writes the loopback URL to the separate profile, stages copies of installed packages, and restores the previous profile configuration when UT4 exits. The regular `Saved` folder is read-only to the launcher. The game can still use its own network services.
+### ReplaySource for Windows
+
+[ReplaySource](ReplaySource/ReplaySource.cpp) adds `demofrom <server> <id>` to UT4 Win64 build 3525360. It is optional and built separately. Close UT4, install Visual Studio's Desktop development with C++ workload and Windows SDK, then run these commands from the repository root. Adjust the game folder as needed.
+
+```powershell
+$game = 'E:\UnrealTournament'
+.\ReplaySource\Build.ps1 -GameRoot $game -Test
+Copy-Item -LiteralPath .\dist\ReplaySource -Destination "$game\UnrealTournament\Plugins" -Recurse
+```
+
+Restart the browser and UT4. The browser looks for the plugin beside the game's other project plugins. If your game is outside a standard installation folder, Shift-click **Play locally** to select the game executable. To uninstall, close UT4 and move the **ReplaySource** folder out of **Plugins**.
+
+The browser supplies a loopback address with an ephemeral port and a random path. Omit the scheme because the UT4 console can interpret `//` as a comment. Copying a saved command protects that match from deletion while it is served. Use **Stop local stream** to invalidate it manually. The browser also closes idle listeners after 15 minutes. Shift-click **Copy play command** on a saved match to open its folder.
+
+The [original command handler](https://github.com/JimmieKJ/unrealTournament/blob/clean-master/Engine/Source/Runtime/Engine/Private/World.cpp) reads one argument. ReplaySource registers a separate handler through Unreal's console API. It temporarily selects the HTTP streamer and server in the running game's config cache, calls the original handler with the replay ID and restores the old values as soon as the call returns. The [HTTP streamer](https://github.com/JimmieKJ/unrealTournament/blob/clean-master/Engine/Source/Runtime/NetworkReplayStreaming/HttpNetworkReplayStreaming/Private/HttpNetworkReplayStreaming.cpp) reads its server URL during construction. The plugin doesn't write config files or replace any engine binaries.
+
+For a trusted custom replay service, add a named HTTPS endpoint to your profile's `Config\WindowsNoEditor\Engine.ini` before starting UT4. For example, `demofrom league <id>` uses the following entry. Replace the example URL with a compatible replay API. UT4 may include your account ID in replay requests, so only configure servers you trust.
+
+```ini
+[ReplaySource.Servers]
+league="https://replays.example.org/"
+```
+
+Test with a saved replay, run `disconnect`, then use the ordinary `demoplay <id>` command for a public replay in the same game process. The plugin build links to exported functions from the installed UT4 modules. Keep the generated libraries and game binaries out of Git.
+
+### Separate playback session
+
+**Play locally** uses `-saveddirsuffix=UT4ReplayBrowser`. It writes the loopback URL to the separate profile, stages copies of installed packages, and restores the previous profile configuration when UT4 exits. The regular `Saved` folder is read-only to the launcher. The game can still use its own network services.
 
 On Windows the browser waits for the menu log entry and posts console key events to the foreground window of the launched process. Only a generated `demoplay` command is sent. Copying the command cancels pending automation. On Linux use the manual console command.
 

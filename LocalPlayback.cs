@@ -9,33 +9,120 @@ using System.Windows.Forms;
 
 public sealed partial class Browser {
     Form playbackWindow;
+    LocalReplayServer consoleStream;
+    bool preparingCommand,sourcePlugin;
+    readonly System.Windows.Forms.Timer streamTimer=new System.Windows.Forms.Timer {Interval=3000};
+    static string FindPlayer() {
+        string name=PlaybackProfile.GameFile;
+        string savedPath=File.Exists(PlaybackProfile.SettingsFile)?File.ReadAllText(PlaybackProfile.SettingsFile).Trim():"";
+        if(Platform.LocalFolder(savedPath) && File.Exists(savedPath) && Path.GetFileName(savedPath)==name)return savedPath;
+        if(Platform.Windows) {
+            foreach(var drive in DriveInfo.GetDrives().Where(d=>d.DriveType==DriveType.Fixed)) {
+                string candidate=Path.Combine(drive.Name,@"UnrealTournament\Engine\Binaries\Win64",name);
+                if(File.Exists(candidate))return candidate;
+            }
+        }
+        return null;
+    }
+    static bool HasSourcePlugin(string exe) {
+        if(!Platform.Windows || String.IsNullOrEmpty(exe))return false;
+        string plugin=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(exe),@"..\..\..\UnrealTournament\Plugins\ReplaySource"));
+        return File.Exists(Path.Combine(plugin,"ReplaySource.uplugin")) &&
+            File.Exists(Path.Combine(plugin,@"Binaries\Win64\UE4-ReplaySource-Win64-Shipping.dll"));
+    }
     string PlayerPath(bool choose) {
         string name=PlaybackProfile.GameFile;
         if(!choose) {
-            string savedPath=File.Exists(PlaybackProfile.SettingsFile)?File.ReadAllText(PlaybackProfile.SettingsFile).Trim():"";
-            if(Platform.LocalFolder(savedPath) && File.Exists(savedPath) && Path.GetFileName(savedPath)==name)return savedPath;
-            if(Platform.Windows) {
-                foreach(var drive in DriveInfo.GetDrives().Where(d=>d.DriveType==DriveType.Fixed)) {
-                    string candidate=Path.Combine(drive.Name,@"UnrealTournament\Engine\Binaries\Win64",name);
-                    if(File.Exists(candidate))return candidate;
-                }
-            }
+            string found=FindPlayer();
+            if(found!=null)return found;
         }
         using(var dialog=new OpenFileDialog {Title="Locate UT4 in Engine / Binaries",FileName=name,Filter="UT4 game|"+name}) {
             if(dialog.ShowDialog(this)!=DialogResult.OK)return null;
             if(!String.Equals(Path.GetFileName(dialog.FileName),name,StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Choose "+name+" from your UT4 installation.");
             File.WriteAllText(PlaybackProfile.SettingsFile,dialog.FileName);
+            sourcePlugin=HasSourcePlugin(dialog.FileName);
             return dialog.FileName;
         }
     }
     bool IsSaved(Replay row) {
         return row!=null && (showingSaved || savedIDs.Contains(row.sessionName));
     }
+    bool UseSourceCommand(Replay row) {
+        return sourcePlugin && (showingSaved || (showingFavorites && IsSaved(row)));
+    }
+    void SetupConsolePlayback() {
+        if(Platform.Windows) {
+            try {sourcePlugin=HasSourcePlugin(FindPlayer());}
+            catch(Exception) {sourcePlugin=false;} // The separate launcher still has a file picker.
+        }
+        streamTimer.Tick+=delegate {
+            var server=consoleStream;
+            if(server==null)return;
+            if(server.Failure!=null || server.Finished || server.Expired)
+                EndConsoleStream(server.Failure ?? (server.Finished?"Local replay ended.":"Local command expired. Copy it again to play."));
+        };
+        Disposed+=delegate {
+            streamTimer.Dispose();
+            if(consoleStream!=null)consoleStream.Dispose();
+        };
+    }
+    void EndConsoleStream(string message) {
+        streamTimer.Stop();
+        if(consoleStream!=null)consoleStream.Dispose();
+        consoleStream=null;
+        status.Text=message;
+        UpdateBackupAction();
+    }
+    async void CopyLocalCommand(Replay row) {
+        if(offlineTest || preparingCommand || restarting || !IsSaved(row))return;
+        if(playbackWindow!=null) {ShowPlayback();return;}
+        string path=archive,id=row.sessionName;
+        LocalReplayServer next=null;
+        preparingCommand=true;
+        UpdateBackupAction();
+        try {
+            if(consoleStream!=null && (consoleStream.Finished || consoleStream.Expired || consoleStream.Failure!=null))
+                EndConsoleStream("Previous local stream closed.");
+            var server=consoleStream;
+            if(server==null || !server.Matches(path,id)) {
+                if(server!=null && server.Started && !server.Finished && MessageBox.Show(this,
+                    "This will stop the current local replay stream. Switch matches?",
+                    "Local playback",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+                status.Text="Verifying the saved match…";
+                next=await Task.Run(()=>new LocalReplayServer(path,id));
+                var current=CurrentReplay();
+                if(exiting || IsDisposed || restarting)return;
+                if(current==null || current.sessionName!=id || archive!=path || !UseSourceCommand(current)) {
+                    status.Text="Selection changed. No command copied.";
+                    return;
+                }
+                server=next;
+            }
+            Clipboard.SetText(server.SourceCommand);
+            if(next!=null) {
+                if(consoleStream!=null)consoleStream.Dispose();
+                consoleStream=next;
+                next=null;
+            }
+            server.Touch();
+            streamTimer.Start();
+            status.Text="Copied. Paste in UT4 with ~ and Ctrl+V. Keep this browser running.";
+        } catch(System.Runtime.InteropServices.ExternalException) {
+            if(!IsDisposed)status.Text="Clipboard busy. Try copying again.";
+        } catch(Exception ex) {
+            if(!IsDisposed && !exiting)MessageBox.Show(this,ex.Message,"Local replay",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        } finally {
+            if(next!=null)next.Dispose();
+            preparingCommand=false;
+            if(!IsDisposed && !exiting)UpdateBackupAction();
+        }
+    }
     async void PlayLocal() {
         var row=CurrentReplay();
-        if(offlineTest || !IsSaved(row))return;
+        if(offlineTest || preparingCommand || !IsSaved(row))return;
         if(playbackWindow!=null) {ShowPlayback();return;}
+        if(consoleStream!=null) {EndConsoleStream("Local replay stream stopped.");return;}
         string path=archive,exe;
         try {
             if(PlaybackProfile.Running())throw new InvalidOperationException("Close the running UT4 game first. Local playback uses a separate UT4 session.");

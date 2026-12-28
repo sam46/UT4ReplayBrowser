@@ -23,7 +23,18 @@ internal sealed class LocalReplayServer : IDisposable {
     readonly string viewer=Guid.NewGuid().ToString("N");
     internal readonly string Alias=Guid.NewGuid().ToString("N");
     internal string Command {get{return "demoplay "+Alias;}}
+    // UE4 treats "//" as a comment when parsing console input. The plugin
+    // reconstructs the loopback scheme after validating the address.
+    internal string SourceCommand {get{return "demofrom "+address+prefix+" "+Alias;}}
     internal string Url {get{return "http://"+address+prefix;}}
+    long lastUse=DateTime.UtcNow.Ticks;
+    internal void Touch() {Interlocked.Exchange(ref lastUse,DateTime.UtcNow.Ticks);}
+    internal bool Expired {get{return DateTime.UtcNow.Ticks-Interlocked.Read(ref lastUse)>TimeSpan.FromMinutes(15).Ticks;}}
+    internal volatile bool Finished;
+    internal bool Matches(string path,string id) {
+        return Replay.ValidID(id) && String.Equals(folder,Path.GetFullPath(Path.Combine(path,"Matches",id)),
+            Platform.Windows?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal);
+    }
     internal byte[] Header {get; private set;}
     internal volatile bool Started,Streaming;
     internal volatile string Failure;
@@ -162,12 +173,17 @@ internal sealed class LocalReplayServer : IDisposable {
         return true;
     }
     bool Respond(Stream stream,string verb,string request) {
+        Touch();
         var tokens=request.Split(new[]{'?'},2);
         string path=tokens[0];
         if(verb=="POST") {
-            if(path==route+"startDownloading") {Started=true;return Reply(stream,start);}
+            if(path==route+"startDownloading") {Finished=false;Started=true;return Reply(stream,start);}
             // A 200 here makes UE4 abort with ServiceUnavailable.
-            if(path==route+"viewer/"+viewer)return Reply(stream,null,204);
+            if(path==route+"viewer/"+viewer) {
+                bool sent=Reply(stream,null,204);
+                if(tokens.Length==2 && tokens[1].Split('&').Contains("final=true"))Finished=true;
+                return sent;
+            }
             return false;
         }
         if(verb!="GET")return false;

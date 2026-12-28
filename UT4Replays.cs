@@ -132,6 +132,7 @@ public sealed partial class Browser : Form {
         SetupShell();
         backupPage.Bounds = browsePage.Bounds = tabs.DisplayRectangle;
         SetupBackups();
+        SetupConsolePlayback();
         PerformLayout();
         BuildBrowser();
         retentionPage.Bounds=tabs.DisplayRectangle;
@@ -163,7 +164,9 @@ public sealed partial class Browser : Form {
     void CopySelection() {
         if (list.SelectedItems.Count != 1) return;
         Replay r=(Replay)list.SelectedItems[0].Tag;
-        if (!showingSaved) { CopyText(r.Command()); return; }
+        if (UseSourceCommand(r)) {
+            if ((ModifierKeys&Keys.Shift)==0) {CopyLocalCommand(r);return;}
+        } else if (!showingSaved) { CopyText(r.Command()); return; }
         try {
             string path=Path.Combine(archive,"Matches",r.sessionName);
             if (!Directory.Exists(path)) throw new DirectoryNotFoundException("Backup folder unavailable.");

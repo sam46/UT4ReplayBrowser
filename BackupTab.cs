@@ -123,7 +123,8 @@ public sealed partial class Browser {
         menu.Items.Add(trayStatus);
         menu.Items.Add("Show replay browser",null,delegate { RestoreWindow(); });
         var playbackItem=menu.Items.Add("Playback controls…",null,delegate {if(playbackWindow!=null)ShowPlayback();});
-        menu.Opening+=delegate {playbackItem.Visible=playbackWindow!=null;};
+        var stopStream=menu.Items.Add("Stop local stream",null,delegate {EndConsoleStream("Local replay stream stopped.");});
+        menu.Opening+=delegate {playbackItem.Visible=playbackWindow!=null;stopStream.Visible=consoleStream!=null;};
         menu.Items.Add("Backup settings",null,delegate { tabs.SelectedTab=backupPage; RestoreWindow(); });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(trayOnce);
@@ -162,7 +163,7 @@ public sealed partial class Browser {
                 else {exiting=false;ShowPlayback();}
                 return;
             }
-            if (Platform.Windows && !exiting && e.CloseReason==CloseReason.UserClosing && cancellation!=null) {
+            if (Platform.Windows && !exiting && e.CloseReason==CloseReason.UserClosing && (cancellation!=null || consoleStream!=null || preparingCommand)) {
                 e.Cancel=true; Hide(); return;
             }
             exiting=true;

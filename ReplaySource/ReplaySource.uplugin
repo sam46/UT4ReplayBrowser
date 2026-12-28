@@ -1,0 +1,19 @@
+{
+    "FileVersion": 3,
+    "Version": 1,
+    "VersionName": "1.0",
+    "FriendlyName": "UT4 Replay Source",
+    "Description": "Play a saved match from the UT4 Replay Browser with demofrom.",
+    "EngineVersion": "4.15.0",
+    "Category": "UnrealTournament.Mod",
+    "EnabledByDefault": true,
+    "CanContainContent": false,
+    "Modules": [
+        {
+            "Name": "ReplaySource",
+            "Type": "Runtime",
+            "LoadingPhase": "Default",
+            "WhitelistPlatforms": ["Win64"]
+        }
+    ]
+}

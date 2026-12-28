@@ -286,12 +286,19 @@ sealed class ArchiveTests : HttpMessageHandler {
                 "restore settings and preserve existing packages");
             var listed=Replay.Parse(await client.GetStringAsync(url+"replay?app=UnrealTournament")).Single();
             Check(server.Alias!=A && listed.sessionName==server.Alias && server.Command=="demoplay "+server.Alias,"local alias");
+            Check(server.SourceCommand=="demofrom "+url.Substring("http://".Length)+" "+server.Alias &&
+                !server.SourceCommand.Contains("//") && !server.SourceCommand.Contains(A) &&
+                new Uri(url).Host=="127.0.0.1","server-specific command must address only this loopback recording");
+            Check(server.Matches(root,A) && !server.Matches(profileRoot,A) && !server.Matches(root,"../"+A) &&
+                !server.Expired && !server.Finished,"local command belongs to one backup");
             string route=url+"replay/"+server.Alias+"/";
+            string viewerUrl;
             using(var start=await client.PostAsync(route+"startDownloading?user=",new ByteArrayContent(new byte[0]))) {
                 var data=new JavaScriptSerializer().DeserializeObject(await start.Content.ReadAsStringAsync()) as System.Collections.Generic.Dictionary<string,object>;
                 Check(server.Started && (int)data["numChunks"]==2 && (int)data["time"]==2000,"local session");
-                using(var viewer=await client.PostAsync(route+"viewer/"+data["viewerId"]+"?final=false",new ByteArrayContent(new byte[0])))
-                    Check(viewer.StatusCode==HttpStatusCode.NoContent,"UE4 viewer heartbeat must return 204");
+                viewerUrl=route+"viewer/"+data["viewerId"];
+                using(var viewer=await client.PostAsync(viewerUrl+"?final=false",new ByteArrayContent(new byte[0])))
+                    Check(viewer.StatusCode==HttpStatusCode.NoContent && !server.Finished,"UE4 viewer heartbeat must return 204");
             }
             Check((await client.GetByteArrayAsync(route+"file/replay.header")).SequenceEqual(server.Header),"local header");
             using(var chunk=await client.GetAsync(route+"file/stream.1")) {
@@ -305,6 +312,9 @@ sealed class ArchiveTests : HttpMessageHandler {
                 route+"file/stream.2",route+"file/stream.-1",url+"match.json"})
                 using(var denied=await client.GetAsync(bad))Check(denied.StatusCode==HttpStatusCode.NotFound,"unexpected access");
             using(var denied=await client.DeleteAsync(route))Check(denied.StatusCode==HttpStatusCode.NotFound,"read-only server");
+            using(var done=await client.PostAsync(viewerUrl+"?final=true",new ByteArrayContent(new byte[0])))
+                Check(done.StatusCode==HttpStatusCode.NoContent,"final viewer update");
+            Check(SpinWait.SpinUntil(()=>server.Finished,2000),"UT4 disconnect releases the copied stream");
         }
         using(var socket=new System.Net.Sockets.TcpClient()) {
             try {socket.Connect(IPAddress.Loopback,new Uri(url).Port);throw new Exception("playback listener left running");}

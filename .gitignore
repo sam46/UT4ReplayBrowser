@@ -33,3 +33,10 @@
 !/PlaybackProfile.cs
 !/LocalPlayback.cs
 !/Favorites.cs
+!/ReplaySource/
+/ReplaySource/*
+!/ReplaySource/Build.ps1
+!/ReplaySource/ReplaySource.cpp
+!/ReplaySource/ReplaySource.uplugin
+!/ReplaySource/UT4.h
+!/ReplaySource/Tests.cpp

@@ -117,13 +117,31 @@ try {
         'Verified star toggle, favorites view, removal and restored search and match details.'
         $filter.SelectedIndex=2
         $search.Text=$selected.sessionName
+        $pluginField=$type.GetField('sourcePlugin',$flags)
+        $hasPlugin=$pluginField.GetValue($ui)
+        $pluginField.SetValue($ui,$true)
         $type.GetMethod('ReadArchive',$flags).Invoke($ui,$null)
         if(!$savedButton.Checked -or $publicButton.Checked -or $favoritesButton.Checked -or $search.Text -or
             $list.Columns[6].Text -ne 'Cloud' -or $list.Items.Count) {throw 'Saved view state incorrect'}
+        $copyAction=$type.GetField('copy',$flags).GetValue($ui)
+        $localCommand=$type.GetMethod('UseSourceCommand',$flags)
+        if ($copyAction.Text -ne 'Copy play command' -or !$localCommand.Invoke($ui,[object[]]@($selected))) {
+            throw 'Saved matches with ReplaySource must offer a local command'
+        }
+        $pluginField.SetValue($ui,$false)
+        $type.GetMethod('UpdateBackupAction',$flags).Invoke($ui,$null)
+        if ($copyAction.Text -ne 'Open match folder' -or $localCommand.Invoke($ui,[object[]]@($selected))) {
+            throw 'Missing fallback for a game without ReplaySource'
+        }
+        $pluginField.SetValue($ui,$true)
         $search.Text='local search'
         $switch=$type.GetMethod('SwitchView',$flags)
         $viewType=$switch.GetParameters()[0].ParameterType
         $switch.Invoke($ui,[object[]]@([Enum]::Parse($viewType,'Public'),$null))
+        if ($localCommand.Invoke($ui,[object[]]@($selected)) -or $copyAction.Text -ne 'Copy play command') {
+            throw 'Public matches must keep the regular demoplay command'
+        }
+        $pluginField.SetValue($ui,$hasPlugin)
         if(!$publicButton.Checked -or $savedButton.Checked -or $filter.SelectedIndex -ne 2 -or
             $list.Columns[6].Text -ne 'On disk' -or $search.Text -ne $selected.sessionName -or
             $list.SelectedItems.Count -ne 1 -or $title.Text -ne $selected.friendlyName) {throw 'Public list state was lost'}

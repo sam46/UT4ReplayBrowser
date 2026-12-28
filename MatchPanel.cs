@@ -80,7 +80,6 @@ public sealed partial class Browser {
             filter.Visible=indexButton.Visible=!showingSaved;
             playerFilter.Visible=showingSaved;
             if(showingSaved)PopulatePlayers();
-            copy.Text=showingSaved?"Open match folder":"Copy play command";
             hint.Text=PlayHint;
             filter.SelectedIndex=state.Filter;search.Text=state.Query;
             order=state.Order;descending=state.Descending;
@@ -205,7 +204,7 @@ public sealed partial class Browser {
         list.SelectedIndexChanged+=delegate {if(!drawing) SelectMatch();};
         list.ItemActivate+=delegate {
             if(starClick)return;
-            if(showingSaved || (showingFavorites && IsSaved(CurrentReplay())))PlayLocal();else CopySelection();
+            if(!sourcePlugin && (showingSaved || (showingFavorites && IsSaved(CurrentReplay()))))PlayLocal();else CopySelection();
         };
         copy.Click+=delegate {CopySelection();};
         disconnect.Click+=delegate {if(showingSaved) CheckCloud(true);else CopyText("disconnect");};
@@ -302,7 +301,6 @@ public sealed partial class Browser {
     }
     async void SelectMatch(bool deep=false) {
         var row=list.SelectedItems.Count==1?(Replay)list.SelectedItems[0].Tag:null;
-        copy.Enabled=row!=null;
         UpdateBackupAction();
         string id=row==null?null:row.sessionName;
         if(!deep && selectedID==id && id!=null) return;
@@ -426,6 +424,8 @@ public sealed partial class Browser {
         SelectMatch();
         AvailabilityActions();
         if(showingFavorites)hint.Text=favorites.Count==0?"Choose Public matches or Saved matches and click ☆ to favorite a match.":
-            list.Items.Count==0?"No favorites match these filters.":"Double-click a local favorite to play it or an online favorite to copy its command.";
+            list.Items.Count==0?"No favorites match these filters.":sourcePlugin?
+            "Double-click to copy the play command. Saved favorites use your local backup.":
+            "Double-click a local favorite to play it or an online favorite to copy its command.";
     }
 }

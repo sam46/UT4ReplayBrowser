@@ -178,14 +178,21 @@ public sealed partial class Browser {
         var row=CurrentReplay();
         bool savedHere=IsSaved(row);
         bool local=showingSaved || savedHere;
-        ((ActionButton)saveMatch).Kind=local?ActionButton.Style.Primary:ActionButton.Style.Secondary;
-        ((ActionButton)copy).Kind=local?ActionButton.Style.Normal:ActionButton.Style.Primary;
-        tips.SetToolTip(saveMatch,local?"Play the backup in a separate UT4 session. Shift-click to choose the UT4 executable.":
+        bool fromBackup=UseSourceCommand(row);
+        bool folderOnly=showingSaved && !fromBackup;
+        copy.Enabled=row!=null && !preparingCommand;
+        copy.Text=preparingCommand?"Preparing…":folderOnly?"Open match folder":"Copy play command";
+        tips.SetToolTip(copy,fromBackup?"Paste in UT4 with ReplaySource installed. Shift-click to open the match folder.":
+            folderOnly?"Open the saved match on disk.":"Copy the public replay command for UT4.");
+        ((ActionButton)saveMatch).Kind=local && !fromBackup?ActionButton.Style.Primary:ActionButton.Style.Secondary;
+        ((ActionButton)copy).Kind=folderOnly?ActionButton.Style.Normal:ActionButton.Style.Primary;
+        tips.SetToolTip(saveMatch,local && consoleStream!=null?"End the active local replay stream and invalidate its command.":
+            local?"Play the backup in a separate UT4 session. Shift-click to choose the UT4 executable.":
             "Save this finished match regardless of backup filters. Retention still applies.");
-        saveMatch.Text=local?(playbackWindow==null?"Play locally":"Playback controls…"):row==null?"Back up this match":row.bIsLive?"Waiting for match to finish":
+        saveMatch.Text=local?(consoleStream!=null?"Stop local stream":playbackWindow==null?"Play locally":"Playback controls…"):row==null?"Back up this match":row.bIsLive?"Waiting for match to finish":
             manualID==row.sessionName?"Saving this match…":"Back up this match";
-        saveMatch.Enabled=savedHere || row!=null && !row.bIsLive && manualID==null &&
-            (cancellation==null || !cancellation.IsCancellationRequested);
+        saveMatch.Enabled=!preparingCommand && (savedHere || row!=null && !row.bIsLive && manualID==null &&
+            (cancellation==null || !cancellation.IsCancellationRequested));
     }
     void BackupSelection() {
         var row=CurrentReplay();

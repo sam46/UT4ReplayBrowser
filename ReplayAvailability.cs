@@ -108,8 +108,11 @@ public sealed partial class Browser {
         tips.SetToolTip(disconnect,"Check the replay header for each filtered row. Only headers are requested.");
         more.Text="Check cloud";
         more.Enabled=selectedID!=null && cloudScan==null;
-        if(cloudScan==null) hint.Text=selectedID==null?
-            "Double-click a match to play its local backup. Unlisted matches may still be online.":AvailabilityHint(selectedID);
+        if(cloudScan!=null)return;
+        if(selectedID!=null && (!sourcePlugin || cloudResults.ContainsKey(selectedID)))hint.Text=AvailabilityHint(selectedID);
+        else hint.Text=sourcePlugin?
+            "Double-click to copy a local command. Paste in UT4 with ~ and Ctrl+V, then press Enter. Keep the browser running.":
+            "Double-click a match to play its local backup. Unlisted matches may still be online.";
     }
     void RefreshAvailability() {
         if(order==6 && cloudScan==null) {RenderRows();return;}

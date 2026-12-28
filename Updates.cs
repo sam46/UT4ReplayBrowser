@@ -300,8 +300,9 @@ public sealed partial class Browser {
         }
     }
     async Task WaitForPlaybackOrBackup(CancellationToken token) {
-        while(playbackWindow!=null || manualID!=null || (single && cancellation!=null)) {
-            updateMessage.Text="Update ready. The browser will restart when "+(playbackWindow!=null?"local playback":"your backup")+" finishes.";
+        while(playbackWindow!=null || preparingCommand || consoleStream!=null || manualID!=null || (single && cancellation!=null)) {
+            updateMessage.Text=consoleStream!=null?"Update ready. Finish playback or choose Stop local stream in the tray to restart.":
+                "Update ready. The browser will restart when "+(playbackWindow!=null || preparingCommand?"local playback":"your backup")+" finishes.";
             await Task.Delay(500,token);
         }
         token.ThrowIfCancellationRequested();
