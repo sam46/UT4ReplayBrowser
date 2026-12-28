@@ -86,7 +86,7 @@ jobs:
             jq -e '.isDraft' state.json >/dev/null || { echo 'Already published. Leaving release unchanged.'; exit 0; }
           else
             cat > notes.md <<'NOTES'
-          **Windows** — Run `UT4ReplayBrowser.exe` with .NET Framework 4.8. In **Saved matches** or **Updates**, click **Install ReplaySource**. The plugin is included in the app. Restart UT4 if it was open.
+          **Windows** — Run `UT4ReplayBrowser.exe` with .NET Framework 4.8. Click **Install ReplaySource** in the top bar or under **Updates**. The plugin is included in the app. Restart UT4 if it was open.
 
           **Play a backup** — Double-click a saved match, press `~` at the UT4 main menu, paste the command and press Enter. Keep the browser running. Public matches still use `demoplay`.
 

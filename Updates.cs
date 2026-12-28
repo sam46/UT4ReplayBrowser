@@ -23,7 +23,7 @@ internal sealed class AppRelease {
     internal static readonly string Package=Platform.Windows?"UT4ReplayBrowser.exe":"UT4ReplayBrowser-linux-x64.tar.gz";
     static readonly Version Build=typeof(AppRelease).Assembly.GetName().Version;
     internal static readonly bool Development=Build.Major==0 && Build.Minor==0 && Build.Build==0;
-    internal static readonly Version Current=Development?new Version(1,7,0):new Version(Build.ToString(3));
+    internal static readonly Version Current=Development?new Version(1,7,1):new Version(Build.ToString(3));
     internal Version Version;
     string digest;
     int size;
@@ -269,6 +269,7 @@ public sealed partial class Browser {
         headerUpdate.Enabled=canInstall;
         headerUpdate.Text=installing?"Updating…":newer?"↑  Update to "+availableRelease.Tag:"";
         headerUpdate.Visible=newer;
+        LayoutHeaderActions();
         installUpdate.Text=installing?"Cancel":"Update";
         installUpdate.Enabled=installing || canInstall;
     }

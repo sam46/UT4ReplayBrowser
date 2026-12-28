@@ -98,9 +98,6 @@ public sealed partial class Browser {
         item.ToolTipText=AvailabilityHint(item.Name)+(d==null?"":"\r\n"+d.Coverage+"   ·   "+d.Players.Count+" player names, "+d.Bots.Count+" bots");
     }
     void AvailabilityActions() {
-        bool offer=Platform.Windows && showingSaved && !sourcePlugin;
-        savedInstall.Visible=offer;
-        hint.Width=(offer?savedInstall.Left-10:copy.Right)-hint.Left;
         if(!showingSaved) {
             disconnect.Text="Copy disconnect";disconnect.Enabled=true;
             tips.SetToolTip(disconnect,"Copy the console command to leave a replay or match.");
@@ -113,8 +110,8 @@ public sealed partial class Browser {
         more.Enabled=selectedID!=null && cloudScan==null;
         if(cloudScan!=null)return;
         if(selectedID!=null && (!sourcePlugin || cloudResults.ContainsKey(selectedID)))hint.Text=AvailabilityHint(selectedID);
-        else hint.Text=sourcePlugin?
-            "Double-click to copy a local command. Paste in UT4 with ~ and Ctrl+V, then press Enter. Keep the browser running.":
+        else if(sourcePlugin)hint.Text="Double-click to copy a local command. Paste in UT4 with ~ and Ctrl+V, then press Enter. Keep the browser running.";
+        else hint.Text=Platform.Windows?"Install ReplaySource above to use an open UT4 session, or double-click a match to launch UT4 separately.":
             "Double-click a match to play its local backup. Unlisted matches may still be online.";
     }
     void RefreshAvailability() {

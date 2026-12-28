@@ -55,6 +55,10 @@ public sealed partial class Browser {
             finally { DestroyIcon(handle); }
         }
     }
+    void ShowBackupStatus() {
+        serviceState.Text=serviceState.Width>=195 || symbol<0?badge.Text:
+            symbol==0?"Backups off":symbol==1?"Backups on":symbol==2?"Backing up":"Backups waiting";
+    }
     void State(int mode,string message) {
         if (symbol!=mode) {
             symbol=mode;
@@ -66,7 +70,7 @@ public sealed partial class Browser {
         string title = mode==0 ? "Automatic backups off" : mode==1 ? "Automatic backups enabled"
             : mode==2 ? "One-time backup running" : "Automatic backups enabled · waiting";
         trayStatus.Text=badge.Text=title;
-        serviceState.Text=title;
+        ShowBackupStatus();
         serviceState.ForeColor=mode==1?LauncherTheme.Green:mode==0?LauncherTheme.Muted:LauncherTheme.Amber;
         progress.Text=message;
         string tooltip="UT4 • "+title+" • "+message;

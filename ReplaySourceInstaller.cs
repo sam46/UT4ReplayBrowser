@@ -83,7 +83,7 @@ internal static class ReplaySourceInstaller {
 
 public sealed partial class Browser {
     readonly ActionButton installPlugin=new ActionButton {Kind=ActionButton.Style.Secondary};
-    readonly ActionButton savedInstall=new ActionButton {Text="Install ReplaySource",Kind=ActionButton.Style.Secondary,Visible=false};
+    readonly ActionButton headerPlugin=new ActionButton();
     readonly Label pluginInfo=new Label {UseMnemonic=false,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
     string pluginPlayer;
 
@@ -103,11 +103,19 @@ public sealed partial class Browser {
         pluginInfo.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
         locate.LinkClicked+=delegate {ConfigurePlugin(true);};
         installPlugin.Click+=delegate {ConfigurePlugin(false);};
-        savedInstall.Click+=delegate {ConfigurePlugin(false);};
-        tips.SetToolTip(savedInstall,"Enable Copy play command for saved matches in a running UT4 game.");
+        headerPlugin.Click+=delegate {
+            if(sourcePlugin) {tabs.SelectedTab=updatesPage;locate.Focus();}
+            else ConfigurePlugin(false);
+        };
         ShowPluginState(null);
     }
     void ShowPluginState(string message) {
+        headerPlugin.Text=sourcePlugin?"✓  ReplaySource installed":"↓  Install ReplaySource";
+        headerPlugin.AccessibleName=sourcePlugin?"ReplaySource installed. Open plugin settings":"Install ReplaySource";
+        headerPlugin.ForeColor=sourcePlugin?LauncherTheme.Green:LauncherTheme.Ink;
+        tips.SetToolTip(headerPlugin,message ?? (sourcePlugin?"Open ReplaySource settings and locate UT4.":
+            "Play saved matches in your current UT4 session. Click to install the bundled plugin."));
+        LayoutHeaderActions();
         installPlugin.Text=sourcePlugin?"Installed":"Install ReplaySource";
         installPlugin.Enabled=!sourcePlugin;
         pluginInfo.ForeColor=sourcePlugin?LauncherTheme.Green:LauncherTheme.Muted;
@@ -128,7 +136,7 @@ public sealed partial class Browser {
                 "Installed. Restart UT4 to enable local play commands.":
                 "Installed. Start UT4 and copy a command from Saved matches."):null;
             ShowPluginState(note);
-            if(showingSaved && note!=null)status.Text=note;
+            if(note!=null)status.Text=note;
             UpdateBackupAction();
             AvailabilityActions();
         } catch(Exception ex) {

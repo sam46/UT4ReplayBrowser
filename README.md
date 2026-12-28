@@ -4,7 +4,7 @@ Find matches by player, server or map and save replays before they disappear fro
 
 **Download** · [Windows (.exe)](https://github.com/sam46/UT4ReplayBrowser/releases/latest/download/UT4ReplayBrowser.exe) · [Linux x64 (.tar.gz)](https://github.com/sam46/UT4ReplayBrowser/releases/latest/download/UT4ReplayBrowser-linux-x64.tar.gz) · [All releases](https://github.com/sam46/UT4ReplayBrowser/releases)
 
-On Windows, run the downloaded file with .NET Framework 4.8. To play backups in a running game, click **Install ReplaySource** in **Saved matches** or **Updates**. The plugin is included. If UT4 is open, restart it once.
+On Windows, run the downloaded file with .NET Framework 4.8. To play backups in a running game, click **Install ReplaySource** in the top bar or under **Updates**. The plugin is included. If UT4 is open, restart it once.
 
 The app checks for updates at startup and every 24 hours. When a new version is available, click **Update** in the top bar to install it and restart automatically.
 

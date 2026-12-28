@@ -257,6 +257,7 @@ public sealed partial class Browser {
         var title=new Label {Text="REPLAY BROWSER",AutoSize=false,TextAlign=ContentAlignment.MiddleLeft,Font=new Font("Segoe UI",11,FontStyle.Bold)};
         var version=new Label {Text="v"+AppRelease.Current,TextAlign=ContentAlignment.MiddleLeft,ForeColor=LauncherTheme.Muted};
         headerBar.Controls.AddRange(new Control[]{mark,title,version,headerUpdate,serviceState});
+        if(Platform.Windows)headerBar.Controls.Add(headerPlugin);
         mark.SetBounds(15,0,47,HeaderHeight-1);
         title.SetBounds(61,0,150,HeaderHeight-1);
         version.SetBounds(211,0,TextRenderer.MeasureText(version.Text,Font).Width+6,HeaderHeight-1);
@@ -294,13 +295,31 @@ public sealed partial class Browser {
             nav[i].Invalidate();
         }
     }
+    void LayoutHeaderActions() {
+        int w=headerBar.Width;
+        int left=w-484;
+        if(Platform.Windows) {
+            // Keep the installer centered except when a release is also offered
+            // at the narrowest window sizes. Leave room for the live status.
+            bool updating=headerUpdate.Text.Length!=0;
+            headerUpdate.Width=w<1130?164:184;
+            int width=sourcePlugin?190:212;
+            int x=Math.Max((w-width)/2,updating?headerUpdate.Right+12:headerUpdate.Left);
+            headerPlugin.SetBounds(x,10,width,38);
+            headerPlugin.Kind=sourcePlugin?ActionButton.Style.Normal:
+                updating?ActionButton.Style.Secondary:ActionButton.Style.Primary;
+            left=Math.Max(left,headerPlugin.Right+12);
+        }
+        serviceState.SetBounds(left,0,Math.Max(0,w-232-left),HeaderHeight-1);
+        ShowBackupStatus();
+    }
     void LayoutShell() {
         int w=ClientSize.Width,h=ClientSize.Height;
         if(w<500 || h<380)return;
         bool compact=w<1176;
         int width=compact?56:174,margin=compact?6:11;
         headerBar.SetBounds(0,0,w,HeaderHeight);
-        serviceState.SetBounds(w-484,0,252,HeaderHeight-1);
+        LayoutHeaderActions();
         rail.SetBounds(0,HeaderHeight,width,h-HeaderHeight);
         for(int i=0;i<nav.Length;i++) nav[i].SetBounds(margin,i==3?rail.Height-61:17+i*50,width-2*margin,44);
         viewport.SetBounds(width,HeaderHeight,w-width,h-HeaderHeight);

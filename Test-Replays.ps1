@@ -35,8 +35,19 @@ try {
     $install=$type.GetField('installUpdate',$flags).GetValue($ui)
     $pluginButton=$type.GetField('installPlugin',$flags).GetValue($ui)
     $pluginState=$type.GetField('sourcePlugin',$flags)
+    $pluginHeader=$type.GetField('headerPlugin',$flags).GetValue($ui)
+    $header=$type.GetField('headerBar',$flags).GetValue($ui)
+    $syncPlugin=$type.GetMethod('ShowPluginState',$flags)
+    $detected=$pluginState.GetValue($ui)
     if (!$tabs.TabPages[3].Contains($pluginButton) -or $pluginButton.Enabled -eq $pluginState.GetValue($ui)) {
         throw 'Incorrect plugin action on the Updates page'
+    }
+    $pluginState.SetValue($ui,$false)
+    $syncPlugin.Invoke($ui,[object[]]@($null))
+    if($pluginHeader.Parent -ne $header -or !$pluginHeader.Enabled -or
+       $pluginHeader.Text -notmatch 'Install ReplaySource' -or $tabs.SelectedIndex -ne 0 -or
+       [Math]::Abs($pluginHeader.Left+$pluginHeader.Width/2-$header.Width/2) -gt 1) {
+        throw 'ReplaySource must be offered in the center of the header on launch'
     }
     if (!$assembly.GetManifestResourceNames().Contains('ReplaySource.dll') -or
         !$assembly.GetManifestResourceNames().Contains('ReplaySource.uplugin')) {throw 'Plugin resources missing'}
@@ -54,6 +65,22 @@ try {
         $offer.Parent -ne $type.GetField('headerBar',$flags).GetValue($ui) -or $tabs.SelectedIndex -ne 0) {
         throw 'A newer version should appear in the header without switching tabs'
     }
+    $originalSize=$ui.Size
+    $ui.Size=$ui.MinimumSize
+    $backupState=$type.GetField('serviceState',$flags).GetValue($ui)
+    foreach($installed in @($false,$true)) {
+        $pluginState.SetValue($ui,$installed)
+        $syncPlugin.Invoke($ui,[object[]]@($null))
+        if($offer.Right -ge $pluginHeader.Left -or $pluginHeader.Right -ge $backupState.Left -or
+           $backupState.Width -lt 80 -or $pluginButton.Enabled -eq $installed) {
+            throw 'Header actions overlap at minimum size or plugin buttons disagree'
+        }
+    }
+    if ($pluginHeader.Text -notmatch 'ReplaySource installed') {throw 'Missing installed status in header'}
+    $ui.Size=$originalSize
+    $pluginState.SetValue($ui,$detected)
+    $syncPlugin.Invoke($ui,[object[]]@($null))
+    'Verified ReplaySource action and installed status alongside the update offer.'
     $release.SetValue($ui,$parseRelease.Invoke($null,[object[]]@('{"tag_name":"v1.0.0"}')))
     $syncUpdates.Invoke($ui,$null)
     if ($offer.Enabled -or $install.Enabled -or $offer.Text) {throw 'Offered a downgrade'}
@@ -138,11 +165,6 @@ try {
         $pluginField.SetValue($ui,$false)
         $type.GetMethod('UpdateBackupAction',$flags).Invoke($ui,$null)
         $type.GetMethod('AvailabilityActions',$flags).Invoke($ui,$null)
-        $savedInstall=$type.GetField('savedInstall',$flags).GetValue($ui)
-        if (!$tabs.TabPages[0].Contains($savedInstall) -or $savedInstall.Text -ne 'Install ReplaySource' -or
-            $savedInstall.Left -lt $type.GetField('hint',$flags).GetValue($ui).Right) {
-            throw 'Missing or overlapping saved match plugin action'
-        }
         if ($copyAction.Text -ne 'Open match folder' -or $localCommand.Invoke($ui,[object[]]@($selected))) {
             throw 'Missing fallback for a game without ReplaySource'
         }
