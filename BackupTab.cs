@@ -30,6 +30,9 @@ public sealed partial class Browser {
         Path.Combine(Platform.LocalData,"UT4ReplayArchive");
     CancellationTokenSource cancellation;
     bool exiting, resume, single;
+    bool AutomaticBackupsActive {
+        get {return !single && cancellation!=null && !cancellation.IsCancellationRequested;}
+    }
     readonly Icon[] symbols = new Icon[4];
     int symbol = -1;
 
@@ -109,12 +112,12 @@ public sealed partial class Browser {
         put(pathLabel,23,height-44,width-401,34,BW);
         put(choose,width-370,height-48,174,36,BR);
         put(folder,width-185,height-48,163,36,BR);
-        tips.SetToolTip(hide,Platform.Windows?"Right-click the tray icon for controls or Exit.":"Minimize to keep backups running. Closing the window stops the app.");
+        tips.SetToolTip(hide,Platform.Windows?"Right-click the tray icon for controls or Exit.":"Exit the browser without changing your automatic backup preference.");
         tips.SetToolTip(backup,"Check every five minutes. Downloads pause when only 10 GiB are free.");
         if(Platform.Windows) {
             for (int i=0;i<symbols.Length;i++) symbols[i]=StatusIcon(i);
         } else {
-            hide.Text="Minimize";
+            hide.Text="Exit";
             var icons=new[]{SystemIcons.Application,SystemIcons.Information,SystemIcons.Asterisk,SystemIcons.Warning};
             for(int i=0;i<symbols.Length;i++) symbols[i]=(Icon)icons[i].Clone();
         }
@@ -130,7 +133,7 @@ public sealed partial class Browser {
         menu.Items.Add(trayToggle);
         menu.Items.Add("Open archive",null,delegate { OpenArchive(); });
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Exit",null,delegate {exiting=true;Close();});
+        menu.Items.Add("Exit",null,delegate {ExitBrowser();});
         tray.ContextMenuStrip=menu;
         tray.DoubleClick+=delegate {RestoreWindow();};
         Shown+=delegate {if(Platform.Windows) tray.Visible=true;};
@@ -138,7 +141,7 @@ public sealed partial class Browser {
         trayOnce.Click+=delegate {ToggleBackup(true);};
         backup.Click+=delegate {ToggleBackup(false);};
         once.Click+=delegate {ToggleBackup(true);};
-        hide.Click+=delegate {if(Platform.Windows) Hide();else WindowState=FormWindowState.Minimized;};
+        hide.Click+=delegate {if(Platform.Windows) Hide();else ExitBrowser();};
         folder.Click+=delegate {OpenArchive();};
         choose.Click+=delegate {
             using (var picker=new FolderBrowserDialog {Description="Choose a drive or folder. Backups go in a UT4ReplayArchive subfolder."}) {
@@ -153,16 +156,23 @@ public sealed partial class Browser {
                 StartLibrary();
             }
         };
-        Resize+=delegate {if (WindowState==FormWindowState.Minimized && tray.Visible) Hide();};
+        Resize+=delegate {
+            if(WindowState==FormWindowState.Minimized && tray.Visible && !AutomaticBackupsActive)Hide();
+        };
         FormClosing+=delegate(object sender,FormClosingEventArgs e) {
             if(restarting && !exiting) {e.Cancel=true;return;}
+            if(!exiting && e.CloseReason==CloseReason.UserClosing && AutomaticBackupsActive) {
+                e.Cancel=true;
+                WindowState=FormWindowState.Minimized;
+                return;
+            }
             if(playbackWindow!=null && e.CloseReason==CloseReason.UserClosing) {
                 e.Cancel=true;
                 if(Platform.Windows && !exiting)Hide();
                 else {exiting=false;ShowPlayback();}
                 return;
             }
-            if (Platform.Windows && !exiting && e.CloseReason==CloseReason.UserClosing && cancellation!=null) {
+            if (Platform.Windows && !exiting && e.CloseReason==CloseReason.UserClosing && single && cancellation!=null) {
                 e.Cancel=true; Hide(); return;
             }
             exiting=true;
@@ -174,6 +184,7 @@ public sealed partial class Browser {
             foreach (var icon in symbols) if (icon!=null) icon.Dispose();
         };
     }
+    void ExitBrowser() {exiting=true;Close();}
     void RestoreWindow() {Show();WindowState=FormWindowState.Normal;Activate();}
     void OpenArchive() {
         try {

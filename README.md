@@ -37,7 +37,7 @@ For one recording, select a finished match and click **Back up this match**.
 For multiple matches, open **Backup**. Choose **Only my games** or filter by player, game mode or server. The preview shows which matches meet all checked criteria. Leave every box unchecked to include all finished public matches.
 
 - **Back up once** saves matching games from the current list.
-- **Enable automatic backups** checks every five minutes while the app is running, including in the Windows tray.
+- **Enable automatic backups** checks every five minutes. While enabled, **×** minimizes the browser and backups keep running. To quit, choose **Exit** from the Windows tray menu or the **Backup** page on Linux.
 
 ![Match Backups preview with player and server filters applied](screenshots/backups.png)
 
