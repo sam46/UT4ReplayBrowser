@@ -26,10 +26,10 @@ tar -xzf UT4ReplayBrowser-linux-x64.tar.gz
 | Match | In the replay browser |
 | --- | --- |
 | **Public matches** | Select a match and click **Copy play command**. |
-| **Saved matches** with ReplaySource | Double-click the match to copy its command. Keep the browser running. |
-| **Saved matches** without ReplaySource | Close UT4, select a match and click **Play locally**. If it doesn’t start, copy the command from **Local replay**. |
+| **Locally saved matches** with ReplaySource plugin | Double-click the match to copy its command. Keep the browser running. |
+| **Locally saved matches** without ReplaySource plugin | Close UT4, select a match and click **Play locally**. If it doesn’t start, copy the command from **Local replay**. |
 
-**To run a copied command**, press `~` at the UT4 main menu, paste with `Ctrl+V`, then press `Enter`. Use `disconnect` to return to the menu.
+**To run a copied command**, press `~` at the UT4 main menu, paste with `Ctrl+V`, then press `Enter`. Use `disconnect` in the console to return to the game's main menu (if the in-game match player got stuck/froze).
 
 ![Public matches with the selected match’s players and Copy play command button](screenshots/replays.png)
 
