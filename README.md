@@ -23,12 +23,13 @@ tar -xzf UT4ReplayBrowser-linux-x64.tar.gz
 
 ## Play a match
 
-- **Public matches** — Choose a match and click **Copy play command**. UT4 streams it from the public server.
-- **Saved matches** — With ReplaySource installed, double-click a match or click **Copy play command**. Keep the browser running while you watch. The recording plays from your backup even if the public copy has expired.
+| Match | In the replay browser |
+| --- | --- |
+| **Public matches** | Select a match and click **Copy play command**. |
+| **Saved matches** with ReplaySource | Double-click the match to copy its command. Keep the browser running. |
+| **Saved matches** without ReplaySource | Close UT4, select a match and click **Play locally**. If it doesn’t start, copy the command from **Local replay**. |
 
-At the UT4 main menu, press `~`, paste with `Ctrl+V` and press `Enter`. Type `disconnect` to return to the menu.
-
-**Without the plugin**, close UT4 and choose **Play locally** in **Saved matches**. If playback doesn’t start automatically, use **Copy play command** in the **Local replay** window.
+**To run a copied command**, press `~` at the UT4 main menu, paste with `Ctrl+V`, then press `Enter`. Use `disconnect` to return to the menu.
 
 ![Public matches with the selected match’s players and Copy play command button](screenshots/replays.png)
 
