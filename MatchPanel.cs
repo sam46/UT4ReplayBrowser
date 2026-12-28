@@ -24,6 +24,7 @@ public sealed partial class Browser {
     List<Replay> detailRows;
     bool drawing, offlineTest=false;
     int order=-1;
+    const int ComboColumn=8;
     bool descending;
     string selectedID;
 
@@ -178,20 +179,23 @@ public sealed partial class Browser {
         list.Columns.Add("Length",70,HorizontalAlignment.Right);
         list.Columns.Add("On disk",91,HorizontalAlignment.Center).DisplayIndex=2;
         list.Columns.Add("★",36,HorizontalAlignment.Center).DisplayIndex=0;
+        list.Columns.Add("Max combos",92,HorizontalAlignment.Center).DisplayIndex=7;
         BuildFavorites();
         Action resize=delegate {
-            if(list.Columns.Count!=8) return;
+            if(list.Columns.Count!=9) return;
             int width=list.ClientSize.Width;
-            bool compact=width<770;
+            bool wide=width>=930;
+            bool compact=width<815;
             bool narrow=width<650;
-            list.Columns[0].Width=compact?100:128;
-            list.Columns[2].Width=narrow?95:compact?118:132;
-            list.Columns[3].Width=narrow?79:compact?105:136;
-            list.Columns[4].Width=compact?54:72;
-            list.Columns[5].Width=compact?58:70;
-            list.Columns[6].Width=compact?58:95;
-            list.Columns[7].Width=compact?29:36;
-            list.Columns[1].Width=Math.Max(86,width-list.Columns.Cast<ColumnHeader>().Where(c=>c.Index!=1).Sum(c=>c.Width));
+            list.Columns[0].Width=narrow?92:compact?100:128;
+            list.Columns[2].Width=narrow?76:compact?95:wide?132:118;
+            list.Columns[3].Width=narrow?62:compact?79:wide?136:128;
+            list.Columns[4].Width=compact?50:wide?72:60;
+            list.Columns[5].Width=compact?58:wide?70:64;
+            list.Columns[6].Width=compact?58:wide?95:72;
+            list.Columns[7].Width=narrow?24:compact?29:36;
+            list.Columns[ComboColumn].Width=narrow?76:compact?80:92;
+            list.Columns[1].Width=Math.Max(70,width-list.Columns.Cast<ColumnHeader>().Where(c=>c.Index!=1).Sum(c=>c.Width));
         };
         resize();
         list.ClientSizeChanged+=delegate {resize();};
@@ -282,15 +286,18 @@ public sealed partial class Browser {
         item.SubItems[2].Text=d.Host==""?"Unknown":d.Host;
         item.SubItems[3].Text=d.Mode==""?"Unknown":d.Mode;
         item.SubItems[4].Text=d.Players.Count.ToString();
+        item.SubItems[ComboColumn].Text=d.MaxShockCombos.HasValue?d.MaxShockCombos.Value.ToString():"—";
         PaintAvailability(item);
     }
     void RememberDetails(Replay row,MatchDetails d) {
         MatchDetails local;
         if(localDetails.TryGetValue(row.sessionName,out local)) d=local;
+        var old=Find(row.sessionName);
+        bool resort=order==ComboColumn && (old==null?(int?)null:old.MaxShockCombos)!=d.MaxShockCombos;
         details[row.sessionName]=d;
         if(tabs.SelectedTab==backupPage) PreviewDetail(row,d);
         if(d.Host.Length>0 && !hostFilter.Items.Contains(d.Host)) hostFilter.Items.Add(d.Host);
-        if(!String.IsNullOrWhiteSpace(search.Text) || hostFilter.SelectedIndex>0 || searchRule!=null) {
+        if(resort || !String.IsNullOrWhiteSpace(search.Text) || hostFilter.SelectedIndex>0 || searchRule!=null) {
             RenderRows();
         } else {
             var item=list.Items[row.sessionName];
@@ -378,6 +385,7 @@ public sealed partial class Browser {
             case 4:return d==null?-1:d.Players.Count;
             case 6:return Availability(r.sessionName);
             case StarColumn:return favorites.Contains(r.sessionName);
+            case ComboColumn:return d!=null && d.MaxShockCombos.HasValue?d.MaxShockCombos.Value:(descending?-1:Int32.MaxValue);
             default:return r.demoTimeInMs;
         }
     }
@@ -407,7 +415,7 @@ public sealed partial class Browser {
                    r.sessionName.IndexOf(term,StringComparison.OrdinalIgnoreCase)<0 && (d==null || !d.Contains(term)))) continue;
                 var duration=TimeSpan.FromMilliseconds(r.demoTimeInMs);
                 var item=new ListViewItem(new[]{r.LocalTime.ToString("MMM d  HH:mm:ss"),r.friendlyName,"—","—","—",
-                    r.bIsLive?"LIVE":((int)duration.TotalMinutes)+":"+duration.Seconds.ToString("00"),"",""}) {Tag=r,Name=r.sessionName};
+                    r.bIsLive?"LIVE":((int)duration.TotalMinutes)+":"+duration.Seconds.ToString("00"),"","","—"}) {Tag=r,Name=r.sessionName};
                 if(d==null) PaintAvailability(item);else UpdateRow(item,d);
                 PaintStar(item);
                 list.Items.Add(item);

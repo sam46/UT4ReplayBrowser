@@ -86,11 +86,17 @@ The offline suite checks the HTTP protocol, seeking, profile restoration, listen
 | Match bookmarks and the Favorites view | [Favorites.cs](Favorites.cs) |
 | Playback dialog, isolated game launch and local HTTP service | [LocalPlayback.cs](LocalPlayback.cs), [PlaybackProfile.cs](PlaybackProfile.cs), [LocalReplayServer.cs](LocalReplayServer.cs) |
 | Windows Forms browser and platform paths | [UT4Replays.cs](UT4Replays.cs), [Platform.cs](Platform.cs) |
-| Replay parsing, match details and local indexing | [MatchDetails.cs](MatchDetails.cs), [MatchPanel.cs](MatchPanel.cs), [LibraryIndex.cs](LibraryIndex.cs) |
+| Replay parsing, match details and local indexing | [MatchDetails.cs](MatchDetails.cs), [ShockCombos.cs](ShockCombos.cs), [MatchPanel.cs](MatchPanel.cs), [LibraryIndex.cs](LibraryIndex.cs) |
 | Backup UI, preview, filters and downloads | [BackupTab.cs](BackupTab.cs), [BackupControls.cs](BackupControls.cs), [BackupPreview.cs](BackupPreview.cs), [BackupFilters.cs](BackupFilters.cs), [ReplayArchive.cs](ReplayArchive.cs) |
 | Retention rules and preview | [Retention.cs](Retention.cs), [RetentionTab.cs](RetentionTab.cs) |
 
 Both build scripts list source files explicitly. When adding a source file, update both lists and the repository's [.gitignore](.gitignore) allowlist. Keep local settings, caches and replay archives out of commits and releases.
+
+## Shock combo counts
+
+The local indexer scans complete recordings for positive damage in UT4's `DemoNotifyCausedHit` messages. It resolves the damage class from each replay’s exports and links respawned characters to their player state. It counts at most one qualifying blast per player per replay frame and ignores self-hits. The maximum is an estimate based on recorded hits. Custom damage classes or missing messages can affect it.
+
+Checkpoints alone lack the hit history. A missing value means the recording has yet to be indexed or the parser could not determine the count. Increment `ShockCombos.Version` when the parser changes so saved matches are reindexed automatically.
 
 ## Continuous integration and releases
 

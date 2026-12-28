@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 [[ "$(uname -s)-$(uname -m)" == Linux-x86_64 ]] || { echo "Expected Linux x86-64" >&2; exit 1; }
 mkdir -p dist
 sources=(UT4Replays.cs ReplayArchive.cs BackupTab.cs MatchDetails.cs MatchPanel.cs LibraryIndex.cs Retention.cs RetentionTab.cs Platform.cs BackupFilters.cs BackupControls.cs)
-sources+=(BackupPreview.cs NetworkActivity.cs ReplayAvailability.cs)
+sources+=(BackupPreview.cs NetworkActivity.cs ReplayAvailability.cs ShockCombos.cs)
 sources+=(LocalReplayServer.cs PlaybackProfile.cs LocalPlayback.cs Favorites.cs Updates.cs LauncherStyle.cs)
 sources+=(ReplaySourceInstaller.cs)
 if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then

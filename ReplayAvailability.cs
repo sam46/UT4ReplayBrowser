@@ -31,6 +31,7 @@ internal sealed class CloudCheck {
 }
 
 public sealed partial class Browser {
+    const string ComboHint="Highest count of damaging shock combos by one player. A blast counts once if it damages at least one other player.";
     readonly Button disconnect=new ActionButton {Text="Copy disconnect"};
     readonly HashSet<string> savedIDs=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> listedIDs=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -55,8 +56,9 @@ public sealed partial class Browser {
         row("Online","The server returned a valid replay header. Full playback is unverified.");
         row("Not found","The server reported the replay header missing (HTTP 404 or 410).");
         row("Unknown","No public list is loaded, or the check was inconclusive.");
+        row("Max combos",ComboHint+" A dash means the full recording hasn’t been indexed or its damage data is unavailable.");
         var close=new ActionButton {Text="Close",DialogResult=DialogResult.OK,Anchor=AnchorStyles.Right,Size=new Size(94,34),Margin=new Padding(4,12,4,4)};
-        table.Controls.Add(close,1,8);
+        table.Controls.Add(close,1,9);
         dialog.AcceptButton=dialog.CancelButton=close;
         LauncherTheme.Apply(dialog);return dialog;
     }
@@ -95,7 +97,10 @@ public sealed partial class Browser {
         cell.ForeColor=state=="Yes" || state=="Online"?LauncherTheme.Green:
             state=="Not found"?LauncherTheme.Red:state=="Listed"?LauncherTheme.Link:LauncherTheme.Muted;
         var d=Find(item.Name);
-        item.ToolTipText=AvailabilityHint(item.Name)+(d==null?"":"\r\n"+d.Coverage+"   ·   "+d.Players.Count+" player names, "+d.Bots.Count+" bots");
+        item.ToolTipText=AvailabilityHint(item.Name)+(d==null?"":"\r\n"+d.Coverage+"   ·   "+d.Players.Count+" player names, "+d.Bots.Count+" bots")+
+            "\r\n"+(d!=null && d.MaxShockCombos.HasValue?ComboHint:
+                d!=null && d.Coverage=="Full recording" && d.StatsVersion==ShockCombos.Version?
+                "Max combos unavailable for this recording.":"Max combos requires a fully indexed backup.");
     }
     void AvailabilityActions() {
         if(!showingSaved) {

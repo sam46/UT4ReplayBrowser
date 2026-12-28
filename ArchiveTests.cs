@@ -110,6 +110,59 @@ sealed class ArchiveTests : HttpMessageHandler {
             Console.WriteLine("Roster tests passed at eight bit offsets, including Unicode, bots, spectators, duplicates and host disambiguation.");
         }
     }
+    static void TestShockCombos(string root) {
+        string folder=Directory.CreateDirectory(Path.Combine(root,"shock-test")).FullName;
+        var row=new Replay {sessionName=new string('e',32),demoTimeInMs=2000};
+        string file=Path.Combine(folder,row.sessionName+".demo");
+        Func<int?> read=()=>MatchDetails.FromArchive(folder,row,CancellationToken.None).MaxShockCombos;
+        using(var stream=new MemoryStream())
+        using(var w=new BinaryWriter(stream)) {
+            Action<float> frame=t=>{w.Write(0);w.Write(t);w.Write((short)0);};
+            Action<byte[]> packet=bytes=>{
+                var shifted=new byte[bytes.Length+1];
+                for(int i=0;i<bytes.Length;i++) {
+                    shifted[i]|=(byte)(bytes[i]<<5);
+                    shifted[i+1]|=(byte)(bytes[i]>>3);
+                }
+                w.Write(shifted.Length);w.Write(shifted);
+            };
+            byte[] hit={2,16,0xa4,4,16,0x78,6,16,7,8,192,0,0,0,0,0,0,0,0,0,0,0,0,10,32,0x4b,10,0};
+            frame(0);
+            packet(new byte[]{30,16,0xa4,32,16,20,36,16,24,38,0,0});
+            packet(hit); // beam only
+            w.Write(0);
+            File.WriteAllBytes(file,stream.ToArray());
+            Check(read()==0,"Beam damage counted as a combo");
+            frame(1);
+            var path=Encoding.ASCII.GetBytes("/Game/Test/UTDmg_ShockCombo\0");
+            packet(new byte[]{0,0x77,10,5,0x7b,10,5,0}.Concat(BitConverter.GetBytes(path.Length)).Concat(path)
+                .Concat(new byte[]{0,0,0,0,19,0,0,0}).Concat(Encoding.ASCII.GetBytes("UTDmg_ShockCombo_C\0")).ToArray());
+            hit[25]=0x77;
+            packet(hit);
+            hit[5]=0x80;packet(hit); // another victim in a separate packet, same blast
+            packet(new byte[]{30,16,0xb0,32,16,28,36,16,32,38,0,0});
+            hit[2]=0xb0;packet(hit); // second player
+            w.Write(0);
+            frame(2);
+            packet(new byte[]{30,32,0x21,16,32,16,20,36,16,24,38,0,0}); // first player respawned
+            packet(new byte[]{2,32,0x21,16,4,16,0x88,6,16,4,10,32,0x77,10,12,2,1});
+            w.Write(0);
+            frame(3);
+            hit[2]=hit[5]=0xa4;packet(hit); // self only
+            hit[5]=0x80;hit[8]=0;packet(hit);
+            w.Write(0);
+            File.WriteAllBytes(file,stream.ToArray());
+            var old=new MatchDetails {LocalStamp=MatchReader.Stamp(folder,row),Duration=2000,Coverage="Full recording"};
+            Check(MatchReader.Local(folder,row,CancellationToken.None,old).MaxShockCombos==2 &&
+                  MatchReader.Cached(row).MaxShockCombos==2,"Combo maximum after respawn and cache upgrade");
+            File.WriteAllBytes(file,stream.ToArray().Take((int)stream.Length-1).ToArray());
+            Check(!read().HasValue,"Truncated demo should have unknown combo count");
+            frame(4);
+            hit[2]=0x90;hit[8]=1;packet(hit);w.Write(0);
+            File.WriteAllBytes(file,stream.ToArray());
+            Check(!read().HasValue,"Unattributed combo should have unknown count");
+        }
+    }
     sealed class PausedBody : MemoryStream {
         public readonly TaskCompletionSource<bool> Reading=new TaskCompletionSource<bool>();
         public readonly TaskCompletionSource<bool> Resume=new TaskCompletionSource<bool>();
@@ -408,6 +461,7 @@ sealed class ArchiveTests : HttpMessageHandler {
         await TestNetwork();
         await TestCloud();
         TestRoster();
+        TestShockCombos(root);
         TestFavorites(root);
         var server=new ArchiveTests();
         var worker=Worker(root,server,CancellationToken.None);

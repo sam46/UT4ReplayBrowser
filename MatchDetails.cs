@@ -20,6 +20,8 @@ public sealed class MatchDetails {
     public int Samples {get;set;}
     public long Duration {get;set;}
     public string LocalStamp {get;set;}
+    public int? MaxShockCombos {get;set;}
+    public int StatsVersion {get;set;}
     public MatchDetails() {
         Players=new List<string>(); Bots=new List<string>();
         Host=""; Mode=""; Evidence=""; Coverage="Opening";
@@ -75,6 +77,9 @@ public sealed class MatchDetails {
         Evidence="Server greeting";
     }
     public void Inspect(byte[] data) {
+        Inspect(data,null,0);
+    }
+    void Inspect(byte[] data,ShockCombos combos,long offset) {
         Samples++;
         byte[] a=new byte[data.Length];
         for(int shift=0;shift<8;shift++) {
@@ -83,6 +88,11 @@ public sealed class MatchDetails {
             if(Mode=="" && Encoding.ASCII.GetString(a,0,Math.Min(a.Length,65536)).Contains("ElimPlus_C\0"))
                 Mode="ElimPlus";
             for(int j=0;j<a.Length-10;j++) {
+                if(combos!=null) {
+                    if(a[j]==2 && (a[j+1]&15)==0) combos.Hit(a,j,offset);
+                    else if(a[j]==0x1e && (a[j+1]&15)==0) combos.Spawn(a,j);
+                    else if(a[j]==5 && a[j+1]==0 && a[j+6]=='/') combos.Export(a,j);
+                }
                 if(a[j]!=0x24 && a[j]!=0x2c) continue;
                 int p=j+1;
                 bool isPlayer=a[j]==0x24;
@@ -113,7 +123,8 @@ public sealed class MatchDetails {
     }
     public static MatchDetails FromArchive(string path,Replay r,CancellationToken token) {
         var d=new MatchDetails { Duration=r.demoTimeInMs, Coverage="Full recording" };
-        using(var input=File.OpenRead(Path.Combine(path,r.sessionName+".demo"))) {
+        var combos=new ShockCombos();
+        using(var input=new FileStream(Path.Combine(path,r.sessionName+".demo"),FileMode.Open,FileAccess.Read,FileShare.Read,65536)) {
             // A small overlap preserves unaligned fields that straddle a block boundary.
             byte[] buf=new byte[1024*1024]; int carry=0;
             while(true) {
@@ -121,11 +132,14 @@ public sealed class MatchDetails {
                 int n=input.Read(buf,carry,buf.Length-carry);
                 if(n==0) break;
                 int length=carry+n;
-                if(length<buf.Length) {var last=new byte[length];Buffer.BlockCopy(buf,0,last,0,length);d.Inspect(last);}
-                else d.Inspect(buf);
+                byte[] block=buf;
+                if(length<buf.Length) {block=new byte[length];Buffer.BlockCopy(buf,0,block,0,length);}
+                d.Inspect(block,combos,input.Position-length);
                 carry=Math.Min(20000,length);
                 Buffer.BlockCopy(buf,length-carry,buf,0,carry);
             }
+            if(!r.bIsLive) d.MaxShockCombos=combos.Maximum(input,token);
+            d.StatsVersion=ShockCombos.Version;
         }
         string checkpoints=Path.Combine(path,"checkpoints");
         if(Directory.Exists(checkpoints)) foreach(string file in Directory.EnumerateFiles(checkpoints,"checkpoint*")) {
@@ -222,7 +236,8 @@ public static class MatchReader {
     }
     public static MatchDetails Local(string path,Replay r,CancellationToken token,MatchDetails old) {
         string stamp=Stamp(path,r);
-        if(old!=null && old.Coverage=="Full recording" && old.LocalStamp==stamp && old.Duration==r.demoTimeInMs) return old;
+        if(old!=null && old.Coverage=="Full recording" && old.LocalStamp==stamp && old.Duration==r.demoTimeInMs &&
+           old.StatsVersion==ShockCombos.Version) return old;
         var result=MatchDetails.FromArchive(path,r,token);
         token.ThrowIfCancellationRequested();
         if(Stamp(path,r)!=stamp) throw new IOException("Replay changed during indexing.");
