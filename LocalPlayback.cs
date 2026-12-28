@@ -24,13 +24,7 @@ public sealed partial class Browser {
         }
         return null;
     }
-    static bool HasSourcePlugin(string exe) {
-        if(!Platform.Windows || String.IsNullOrEmpty(exe))return false;
-        string plugin=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(exe),@"..\..\..\UnrealTournament\Plugins\ReplaySource"));
-        return File.Exists(Path.Combine(plugin,"ReplaySource.uplugin")) &&
-            File.Exists(Path.Combine(plugin,@"Binaries\Win64\UE4-ReplaySource-Win64-Shipping.dll"));
-    }
-    string PlayerPath(bool choose) {
+    string PlayerPath(bool choose,bool forPlugin=false) {
         string name=PlaybackProfile.GameFile;
         if(!choose) {
             string found=FindPlayer();
@@ -40,8 +34,15 @@ public sealed partial class Browser {
             if(dialog.ShowDialog(this)!=DialogResult.OK)return null;
             if(!String.Equals(Path.GetFileName(dialog.FileName),name,StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Choose "+name+" from your UT4 installation.");
+            if(forPlugin)ReplaySourceInstaller.Destination(dialog.FileName);
             File.WriteAllText(PlaybackProfile.SettingsFile,dialog.FileName);
-            sourcePlugin=HasSourcePlugin(dialog.FileName);
+            if(Platform.Windows) {
+                pluginPlayer=dialog.FileName;
+                sourcePlugin=ReplaySourceInstaller.Installed(pluginPlayer);
+                ShowPluginState(null);
+                UpdateBackupAction();
+                AvailabilityActions();
+            }
             return dialog.FileName;
         }
     }
@@ -53,7 +54,7 @@ public sealed partial class Browser {
     }
     void SetupConsolePlayback() {
         if(Platform.Windows) {
-            try {sourcePlugin=HasSourcePlugin(FindPlayer());}
+            try {pluginPlayer=FindPlayer();sourcePlugin=ReplaySourceInstaller.Installed(pluginPlayer);}
             catch(Exception) {sourcePlugin=false;} // The separate launcher still has a file picker.
         }
         streamTimer.Tick+=delegate {

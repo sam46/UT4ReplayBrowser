@@ -33,6 +33,13 @@ try {
     $tabs=$type.GetField('tabs',$flags).GetValue($ui)
     $check=$type.GetField('checkUpdates',$flags).GetValue($ui)
     $install=$type.GetField('installUpdate',$flags).GetValue($ui)
+    $pluginButton=$type.GetField('installPlugin',$flags).GetValue($ui)
+    $pluginState=$type.GetField('sourcePlugin',$flags)
+    if (!$tabs.TabPages[3].Contains($pluginButton) -or $pluginButton.Enabled -eq $pluginState.GetValue($ui)) {
+        throw 'Incorrect plugin action on the Updates page'
+    }
+    if (!$assembly.GetManifestResourceNames().Contains('ReplaySource.dll') -or
+        !$assembly.GetManifestResourceNames().Contains('ReplaySource.uplugin')) {throw 'Plugin resources missing'}
     if ($tabs.TabCount -ne 4 -or $tabs.TabPages[3].Text -ne 'Updates' -or !$check.Enabled -or $install.Enabled) {
         throw 'Unexpected initial update controls'
     }
@@ -130,6 +137,12 @@ try {
         }
         $pluginField.SetValue($ui,$false)
         $type.GetMethod('UpdateBackupAction',$flags).Invoke($ui,$null)
+        $type.GetMethod('AvailabilityActions',$flags).Invoke($ui,$null)
+        $savedInstall=$type.GetField('savedInstall',$flags).GetValue($ui)
+        if (!$tabs.TabPages[0].Contains($savedInstall) -or $savedInstall.Text -ne 'Install ReplaySource' -or
+            $savedInstall.Left -lt $type.GetField('hint',$flags).GetValue($ui).Right) {
+            throw 'Missing or overlapping saved match plugin action'
+        }
         if ($copyAction.Text -ne 'Open match folder' -or $localCommand.Invoke($ui,[object[]]@($selected))) {
             throw 'Missing fallback for a game without ReplaySource'
         }

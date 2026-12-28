@@ -40,3 +40,6 @@
 !/ReplaySource/ReplaySource.uplugin
 !/ReplaySource/UT4.h
 !/ReplaySource/Tests.cpp
+!/ReplaySource/Core.def
+!/ReplaySource/Engine.def
+!/ReplaySourceInstaller.cs

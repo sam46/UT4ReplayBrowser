@@ -345,6 +345,37 @@ sealed class ArchiveTests : HttpMessageHandler {
         Check(File.ReadAllText(backup)=="installed" && !File.Exists(stage),"update completed");
         Console.WriteLine("Update selection, checksum, redirect hosts, installation and launch failure recovery passed.");
     }
+    static void TestPlugin(string root) {
+        if(!Platform.Windows)return;
+        string install=Path.Combine(root,"UT4 test game");
+        string bin=Directory.CreateDirectory(Path.Combine(install,@"Engine\Binaries\Win64")).FullName;
+        string game=Path.Combine(install,"UnrealTournament");
+        string client=Directory.CreateDirectory(Path.Combine(game,@"Binaries\Win64")).FullName;
+        string plugins=Directory.CreateDirectory(Path.Combine(game,"Plugins")).FullName;
+        string exe=Path.Combine(bin,PlaybackProfile.GameFile);
+        File.WriteAllText(exe,"game");
+        File.WriteAllText(Path.Combine(client,"UE4-UnrealTournament-Win64-Shipping.dll"),"module");
+        string manifest=Path.Combine(bin,"UE4-Win64-Shipping.modules");
+        File.WriteAllText(manifest,"{\"Changelist\":1,\"CompatibleChangelist\":3525109}");
+        try {ReplaySourceInstaller.Install(exe);throw new Exception("accepted a different engine build");}
+        catch(IOException) {}
+        Check(!Directory.EnumerateFileSystemEntries(plugins).Any(),"incompatible game modified");
+        File.WriteAllText(manifest,"{\"Changelist\":3525360,\"CompatibleChangelist\":3525109}");
+        Check(!ReplaySourceInstaller.Installed(exe) && ReplaySourceInstaller.Install(exe),"new plugin installation");
+        string folder=Path.Combine(plugins,"ReplaySource");
+        var descriptor=Path.Combine(folder,ReplaySourceInstaller.Descriptor);
+        var dll=Path.Combine(folder,"Binaries","Win64",ReplaySourceInstaller.Library);
+        Check(ReplaySourceInstaller.Installed(exe) && File.ReadAllText(descriptor).Contains("ReplaySource") &&
+            Encoding.ASCII.GetString(File.ReadAllBytes(dll),0,2)=="MZ" &&
+            Directory.GetFiles(plugins,"*",SearchOption.AllDirectories).Length==2,"bundled plugin contents");
+        File.AppendAllText(descriptor," ");
+        Check(!ReplaySourceInstaller.Install(exe) && File.ReadAllText(descriptor).EndsWith(" "),"existing plugin overwritten");
+        File.Delete(dll);
+        try {ReplaySourceInstaller.Install(exe);throw new Exception("incomplete plugin overwritten");}
+        catch(IOException) {}
+        Check(!File.Exists(dll) && File.ReadAllText(exe)=="game","partial installation or game modified");
+        Console.WriteLine("Bundled ReplaySource install, build checks and existing plugin protection passed.");
+    }
     static void TestMigration(string root) {
         var source=Path.Combine(root,"old");
         var dest=Path.Combine(root,"new");
@@ -370,6 +401,7 @@ sealed class ArchiveTests : HttpMessageHandler {
     }
     static async Task Test(string root) {
         TestUpdates(root);
+        TestPlugin(root);
         TestMigration(root);
         await TestIndexing(root);
         MatchReader.Cache=Path.Combine(root,"details");

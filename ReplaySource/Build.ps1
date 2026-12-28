@@ -1,8 +1,11 @@
-param([string]$GameRoot='E:\UnrealTournament',[switch]$Test)
+param([string]$GameRoot,[switch]$Test)
 $ErrorActionPreference='Stop'
-$bin=Join-Path $GameRoot 'Engine\Binaries\Win64'
-$info=Get-Content -Raw -LiteralPath (Join-Path $bin 'UE4-Win64-Shipping.modules') | ConvertFrom-Json
-if ($info.Changelist -ne 3525360 -or $info.CompatibleChangelist -ne 3525109) { throw 'Expected UT4 Win64 build 3525360' }
+$compatible=3525109
+if ($GameRoot) {
+    $bin=Join-Path $GameRoot 'Engine\Binaries\Win64'
+    $info=Get-Content -Raw -LiteralPath (Join-Path $bin 'UE4-Win64-Shipping.modules') | ConvertFrom-Json
+    if ($info.Changelist -ne 3525360 -or $info.CompatibleChangelist -ne $compatible) { throw 'Expected UT4 Win64 build 3525360' }
+}
 $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $vs=& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (!$vs) {throw 'Install Visual Studio C++ desktop tools with a Windows SDK.'}
@@ -18,29 +21,24 @@ $output=Join-Path $plugin 'Binaries\Win64'
 foreach ($folder in $build,$output) { [void][IO.Directory]::CreateDirectory($folder) }
 Push-Location $build
 try {
-    $imports=@{
-        Core='^\?\?0FStaticSelfRegisteringExec@@QEAA@P6|^\?\?1FStaticSelfRegisteringExec@@|^\?\?0FString@@QEAA@XZ|^\?\?1FString@@|^\?(GConfig|GEngineIni)@@|^\?(GetString|SetString|RemoveKey)@FConfigCacheIni@@|^\?Log@FOutputDevice@@QEAAXPEB_W@Z|^\?GetLog@FGenericPlatformOutputDevices@@|^\?Current@FEngineVersion@@|^\?GetChangelist@FEngineVersionBase@@'
-        Engine='^\?Exec@UWorld@@'
-    }
-    foreach ($name in $imports.Keys) {
-        $dll="UE4-$name-Win64-Shipping.dll"
-        $exports=& "$compiler\dumpbin.exe" /nologo /exports (Join-Path $bin $dll)
-        if ($LASTEXITCODE) {throw "Cannot read exports from $dll"}
-        $symbols=foreach ($line in $exports) {
-            if ($line -match '^\s*\d+\s+\w+\s+\w+\s+(\?\S+)') {
-                $symbol=$Matches[1]
-                if ($symbol -cmatch $imports[$name]) {
-                    if ($symbol -cmatch '^\?(GConfig|GEngineIni)@@') {"$symbol DATA"} else {$symbol}
-                }
+    # Only the names of imported functions and data are required to link.
+    foreach ($name in 'Core','Engine') {
+        $def=Join-Path $PSScriptRoot "$name.def"
+        if ($GameRoot) {
+            $dll="UE4-$name-Win64-Shipping.dll"
+            $exports=& "$compiler\dumpbin.exe" /nologo /exports (Join-Path $bin $dll)
+            if ($LASTEXITCODE) {throw "Cannot read exports from $dll"}
+            $symbols=@($exports | ForEach-Object {if ($_ -match '^\s*\d+\s+\w+\s+\w+\s+(\?\S+)') {$Matches[1]}})
+            foreach ($line in Get-Content -LiteralPath $def) {
+                if ($line.StartsWith('?') -and $symbols -cnotcontains $line.Split(' ')[0]) {throw "Missing $line in $dll"}
             }
         }
-        @("LIBRARY $dll","EXPORTS") + $symbols | Set-Content -LiteralPath "$name.def" -Encoding Ascii
-        & "$compiler\lib.exe" /nologo /machine:x64 "/def:$name.def" "/out:$name.lib"
+        & "$compiler\lib.exe" /nologo /machine:x64 "/def:$def" "/out:$name.lib"
         if ($LASTEXITCODE) {throw "Cannot build import library for $name"}
     }
     $target=Join-Path $output 'UE4-ReplaySource-Win64-Shipping.dll'
     # UE4's Windows module loader expects its compatible changelist in resource 191.
-    ('191 RCDATA { "' + $info.CompatibleChangelist + '", 0 }') | Set-Content -LiteralPath Module.rc -Encoding Ascii
+    ('191 RCDATA { "' + $compatible + '", 0 }') | Set-Content -LiteralPath Module.rc -Encoding Ascii
     & "$kit\bin\$sdk\x64\rc.exe" /nologo Module.rc
     if ($LASTEXITCODE) { throw 'Module resource build failed' }
     $includes=@("/I$tools\include","/I$kit\Include\$sdk\ucrt")
@@ -54,5 +52,16 @@ try {
         if ($LASTEXITCODE) {throw 'ReplaySource tests failed'}
     }
     Copy-Item -LiteralPath "$PSScriptRoot\ReplaySource.uplugin" -Destination $plugin
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $file=[IO.File]::Create((Join-Path $build '..\ReplaySource-Win64.zip'))
+    try {
+        $zip=[IO.Compression.ZipArchive]::new($file,[IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($entry in 'ReplaySource.uplugin','Binaries/Win64/UE4-ReplaySource-Win64-Shipping.dll') {
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $plugin $entry),"ReplaySource/$entry")
+            }
+        } finally { $zip.Dispose() }
+    } finally { $file.Dispose() }
     Get-FileHash -LiteralPath $target
 } finally { Pop-Location }

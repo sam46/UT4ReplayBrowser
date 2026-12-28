@@ -141,6 +141,7 @@ public sealed partial class Browser {
         clearRule.Click+=delegate {SetSearchRule(null);RenderRows();};
         Place(list,20,140,grid,h-248,t|b|l|r);
         Place(hint,20,h-103,grid,42,l|b|r);
+        if(Platform.Windows)Place(savedInstall,panelX-213,h-101,199,38,b|r);
         Place(status,20,h-56,grid-364,42,l|b|r);
         Place(disconnect,panelX-368,h-55,158,38,b|r);
         Place(copy,panelX-202,h-55,188,38,b|r);

@@ -23,7 +23,7 @@ internal sealed class AppRelease {
     internal static readonly string Package=Platform.Windows?"UT4ReplayBrowser.exe":"UT4ReplayBrowser-linux-x64.tar.gz";
     static readonly Version Build=typeof(AppRelease).Assembly.GetName().Version;
     internal static readonly bool Development=Build.Major==0 && Build.Minor==0 && Build.Build==0;
-    internal static readonly Version Current=Development?new Version(1,6,0):new Version(Build.ToString(3));
+    internal static readonly Version Current=Development?new Version(1,7,0):new Version(Build.ToString(3));
     internal Version Version;
     string digest;
     int size;
@@ -237,10 +237,12 @@ public sealed partial class Browser {
         updateMessage.ForeColor=muted;
         add(updateMessage,23,139,panel.Width-46,60);
         updateMessage.Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Top;
-        place(new Label {Text="App data",Font=bold},26,357,480,30);
-        place(new Label {Text="Settings, favorites and indexes are stored here. Updates leave your replay archive in place.",ForeColor=muted},26,393,900,28);
+        if(Platform.Windows)BuildPluginControls(bold);
+        int dataTop=Platform.Windows?469:357;
+        place(new Label {Text="App data",Font=bold},26,dataTop,480,28);
+        place(new Label {Text="Settings, favorites and indexes are stored here. Updates leave your replay archive in place.",ForeColor=muted},26,dataTop+30,900,25);
         var data=new LinkLabel {Text=Platform.Data,LinkColor=blue,AutoEllipsis=true,UseMnemonic=false};
-        place(data,26,427,updatesPage.ClientSize.Width-52,30);
+        place(data,26,dataTop+56,updatesPage.ClientSize.Width-52,28);
         data.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
         data.LinkClicked+=delegate {OpenUpdateLink(Platform.Data);};
         // A short clock tick catches up after sleep, including while hidden in the tray.

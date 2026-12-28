@@ -27,6 +27,12 @@ jobs:
           path: UT4ReplayBrowser.exe
           if-no-files-found: error
           retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: replay-source
+          path: dist/ReplaySource-Win64.zip
+          if-no-files-found: error
+          retention-days: 7
 
   linux:
     name: Linux x64 desktop
@@ -74,13 +80,23 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected vMAJOR.MINOR.PATCH'; exit 1; }
-          files=(UT4ReplayBrowser.exe UT4ReplayBrowser-linux-x64.tar.gz)
+          files=(UT4ReplayBrowser.exe UT4ReplayBrowser-linux-x64.tar.gz ReplaySource-Win64.zip)
           sha256sum "${files[@]}" > SHA256SUMS.txt
           if gh release view "$VERSION" --json isDraft > state.json; then
             jq -e '.isDraft' state.json >/dev/null || { echo 'Already published. Leaving release unchanged.'; exit 0; }
           else
-            gh release create "$VERSION" --draft --verify-tag --title "UT4 Replay Browser $VERSION" \
-              --notes 'Windows requires .NET Framework 4.8. Linux x64 requires an X11 or XWayland display and the system dependencies in the README. Both builds are unsigned. Verify downloads with SHA256SUMS.txt.'
+            cat > notes.md <<'NOTES'
+          **Windows** — Run `UT4ReplayBrowser.exe` with .NET Framework 4.8. In **Saved matches** or **Updates**, click **Install ReplaySource**. The plugin is included in the app. Restart UT4 if it was open.
+
+          **Play a backup** — Double-click a saved match, press `~` at the UT4 main menu, paste the command and press Enter. Keep the browser running. Public matches still use `demoplay`.
+
+          **Manual plugin install** — Only needed if the automatic installer cannot write to your game folder. Extract `ReplaySource-Win64.zip` into the game's `UnrealTournament\Plugins` folder. Requires UT4 Win64 build 3525360.
+
+          **Linux x64** — Use `UT4ReplayBrowser-linux-x64.tar.gz` with X11 or XWayland and the dependencies in the README. Use **Play locally** for saved matches.
+
+          Downloads are unsigned. Verify them with `SHA256SUMS.txt`.
+          NOTES
+            gh release create "$VERSION" --draft --verify-tag --title "UT4 Replay Browser $VERSION" --notes-file notes.md
           fi
           gh release upload "$VERSION" "${files[@]}" SHA256SUMS.txt --clobber
           gh release edit "$VERSION" --draft=false

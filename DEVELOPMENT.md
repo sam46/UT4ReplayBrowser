@@ -6,13 +6,13 @@ For downloads and installation, see the [README](README.md). Run the commands be
 
 ### Windows
 
-Use Windows PowerShell with the .NET Framework compiler installed. Exit any copy of the browser running from this folder, including one minimized to the tray.
+Use Windows PowerShell with the .NET Framework compiler, Visual Studio's Desktop development with C++ workload and the Windows SDK. Exit any copy of the browser running from this folder, including one minimized to the tray. The build runs without UT4 installed.
 
 ```powershell
 .\Build.ps1 -Test
 ```
 
-[Build.ps1](Build.ps1) produces `UT4ReplayBrowser.exe` in the repository root and reports its SHA-256 checksum. Omit `-Test` to build only.
+[Build.ps1](Build.ps1) produces `UT4ReplayBrowser.exe` with the plugin embedded, plus `dist/ReplaySource-Win64.zip` for manual installation. Omit `-Test` to build only.
 
 ### Linux x86-64
 
@@ -43,15 +43,16 @@ Each session opens a single finished recording on a random IPv4 loopback port. T
 
 ### ReplaySource for Windows
 
-[ReplaySource](ReplaySource/ReplaySource.cpp) adds `demofrom <server> <id>` to UT4 Win64 build 3525360. It is optional and built separately. Close UT4, install Visual Studio's Desktop development with C++ workload and Windows SDK, then run these commands from the repository root. Adjust the game folder as needed.
+[ReplaySource](ReplaySource/ReplaySource.cpp) adds `demofrom <server> <id>` to UT4 Win64 build 3525360. Use **Updates → Install ReplaySource** for the bundled version. The installer checks the build, stages and verifies the two plugin files, and leaves existing installations alone. If needed, choose **Locate UT4** to select the game executable. For manual installation extract [ReplaySource-Win64.zip](https://github.com/sam46/UT4ReplayBrowser/releases/latest/download/ReplaySource-Win64.zip) into the game's `UnrealTournament\Plugins` folder.
+
+The normal Windows build creates import libraries from the public symbol names in `ReplaySource/*.def`. To build the plugin alone and check these imports against an installed game, run the following command with your installation folder.
 
 ```powershell
 $game = 'E:\UnrealTournament'
 .\ReplaySource\Build.ps1 -GameRoot $game -Test
-Copy-Item -LiteralPath .\dist\ReplaySource -Destination "$game\UnrealTournament\Plugins" -Recurse
 ```
 
-Restart the browser and UT4. The browser looks for the plugin beside the game's other project plugins. If your game is outside a standard installation folder, Shift-click **Play locally** to select the game executable. To uninstall, close UT4 and move the **ReplaySource** folder out of **Plugins**.
+Restart UT4 after installing. Restart the browser as well if you installed manually. To uninstall, close UT4 and move the **ReplaySource** folder out of **Plugins**.
 
 The browser supplies a loopback address with an ephemeral port and a random path. Omit the scheme because the UT4 console can interpret `//` as a comment. Copying a saved command protects that match from deletion while it is served. Use **Stop local stream** to invalidate it manually. The browser also closes idle listeners after 15 minutes. Shift-click **Copy play command** on a saved match to open its folder.
 
@@ -80,7 +81,7 @@ The offline suite checks the HTTP protocol, seeking, profile restoration, listen
 | --- | --- |
 | HTTP transfer tracking and the tab-bar indicator | [NetworkActivity.cs](NetworkActivity.cs) |
 | Window layout, sidebar and themed controls | [LauncherStyle.cs](LauncherStyle.cs) |
-| Version checks, verified downloads and restart | [Updates.cs](Updates.cs) |
+| Version checks, verified downloads and plugin installation | [Updates.cs](Updates.cs), [ReplaySourceInstaller.cs](ReplaySourceInstaller.cs) |
 | Local archive indicators and cloud header checks | [ReplayAvailability.cs](ReplayAvailability.cs) |
 | Match bookmarks and the Favorites view | [Favorites.cs](Favorites.cs) |
 | Playback dialog, isolated game launch and local HTTP service | [LocalPlayback.cs](LocalPlayback.cs), [PlaybackProfile.cs](PlaybackProfile.cs), [LocalReplayServer.cs](LocalReplayServer.cs) |
@@ -102,6 +103,6 @@ git tag v1.4.0
 git push origin v1.4.0
 ```
 
-Only a version tag push triggers publication. Both build jobs must pass before the workflow publishes `UT4ReplayBrowser.exe`, `UT4ReplayBrowser-linux-x64.tar.gz` and `SHA256SUMS.txt`. An already published release stays unchanged.
+Only a version tag push triggers publication. Both build jobs must pass before the workflow publishes `UT4ReplayBrowser.exe`, `UT4ReplayBrowser-linux-x64.tar.gz`, `ReplaySource-Win64.zip` and `SHA256SUMS.txt`. An already published release stays unchanged.
 
-The build scripts embed the release tag as the assembly version. To test a version locally, run `.\Build.ps1 -Version 1.6.0 -Test` or `GITHUB_REF=refs/tags/v1.6.0 bash build-linux.sh --test`. Update the development baseline in `Updates.cs` when starting a new version. The updater compares numeric versions and requires the exact platform asset and SHA-256 digest from the public GitHub Releases API. The digest detects a damaged download. It does not authenticate the publisher independently of GitHub.
+The build scripts embed the release tag as the assembly version. To test a version locally, run `.\Build.ps1 -Version 1.7.0 -Test` or `GITHUB_REF=refs/tags/v1.7.0 bash build-linux.sh --test`. Update the development baseline in `Updates.cs` when starting a new version. The updater compares numeric versions and requires the exact platform asset and SHA-256 digest from the public GitHub Releases API. The digest detects a damaged download. It does not authenticate the publisher independently of GitHub.

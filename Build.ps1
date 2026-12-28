@@ -8,6 +8,10 @@ try {
     $sources = @('UT4Replays.cs','ReplayArchive.cs','BackupTab.cs','MatchDetails.cs','MatchPanel.cs','LibraryIndex.cs','Retention.cs','RetentionTab.cs','Platform.cs','BackupFilters.cs','BackupControls.cs')
     $sources += @('BackupPreview.cs','NetworkActivity.cs','ReplayAvailability.cs')
     $sources += @('LocalReplayServer.cs','PlaybackProfile.cs','LocalPlayback.cs','Favorites.cs','Updates.cs','LauncherStyle.cs')
+    $sources+='ReplaySourceInstaller.cs'
+    & .\ReplaySource\Build.ps1 -Test:$Test
+    $options+=@('/resource:dist\ReplaySource\ReplaySource.uplugin,ReplaySource.uplugin',
+        '/resource:dist\ReplaySource\Binaries\Win64\UE4-ReplaySource-Win64-Shipping.dll,ReplaySource.dll')
     if ($env:GITHUB_REF -clike 'refs/tags/v*') { $Version=$env:GITHUB_REF.Substring('refs/tags/v'.Length) }
     if ($Version) {
         if ($Version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') {throw 'Expected a numeric release version'}

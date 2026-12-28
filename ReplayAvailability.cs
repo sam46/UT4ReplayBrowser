@@ -98,6 +98,9 @@ public sealed partial class Browser {
         item.ToolTipText=AvailabilityHint(item.Name)+(d==null?"":"\r\n"+d.Coverage+"   ·   "+d.Players.Count+" player names, "+d.Bots.Count+" bots");
     }
     void AvailabilityActions() {
+        bool offer=Platform.Windows && showingSaved && !sourcePlugin;
+        savedInstall.Visible=offer;
+        hint.Width=(offer?savedInstall.Left-10:copy.Right)-hint.Left;
         if(!showingSaved) {
             disconnect.Text="Copy disconnect";disconnect.Enabled=true;
             tips.SetToolTip(disconnect,"Copy the console command to leave a replay or match.");

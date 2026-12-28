@@ -1,0 +1,15 @@
+LIBRARY UE4-Core-Win64-Shipping.dll
+EXPORTS
+??0FStaticSelfRegisteringExec@@QEAA@P6A_NPEAVUWorld@@PEB_WAEAVFOutputDevice@@@Z@Z
+??0FString@@QEAA@XZ
+??1FStaticSelfRegisteringExec@@UEAA@XZ
+??1FString@@QEAA@XZ
+?Current@FEngineVersion@@SAAEBV1@XZ
+?GConfig@@3PEAVFConfigCacheIni@@EA DATA
+?GEngineIni@@3VFString@@A DATA
+?GetChangelist@FEngineVersionBase@@QEBAIXZ
+?GetLog@FGenericPlatformOutputDevices@@SAPEAVFOutputDevice@@XZ
+?GetString@FConfigCacheIni@@QEAA_NPEB_W0AEAVFString@@AEBV2@@Z
+?Log@FOutputDevice@@QEAAXPEB_W@Z
+?RemoveKey@FConfigCacheIni@@QEAA_NPEB_W0AEBVFString@@@Z
+?SetString@FConfigCacheIni@@QEAAXPEB_W00AEBVFString@@@Z
